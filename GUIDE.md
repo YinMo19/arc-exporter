@@ -14,7 +14,9 @@ dist/arc-exporter import --app "/Applications/Arcade-One.app"
 dist/arc-exporter /path/to/song
 ```
 
-The built-in Rust importer reads the local Unity bundle and sound banks offline and writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
+On Windows x64, extract `arc-exporter-windows-x86_64.zip` and keep the executable beside its FFmpeg DLLs. From PowerShell, run `.\arc-exporter.exe import --app "C:\path\to\Arcade-One"` once, then `.\arc-exporter.exe "C:\path\to\song"`. Imported assets are stored in `%APPDATA%\arc-exporter\assets`. The Windows package uses the [FFmpeg 8.1.2 shared build](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2).
+
+The built-in Rust importer reads the local Unity bundle and sound banks offline. On macOS it writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
 
 By default, each export gets the next available filename in the song directory, starting with `Rendering/arc-exp-v1.mp4`, then `arc-exp-v2.mp4`. The terminal shows the number of frames completed, the rendering speed and the estimated time remaining. When you specify an output with `-o`, add `--force` to replace an existing file once the new MP4 has finished muxing. A full export includes the opening animation. The music starts at 8 seconds, and the picture stays on screen for 4.2 seconds after the song ends.
 

@@ -24,7 +24,13 @@ impl SoftwareEncoder {
 
         builder.set_width(settings.width as u32);
         builder.set_height(settings.height as u32);
-        builder.set_format(format::Pixel::YUV420P);
+        let pixel =
+            if cfg!(windows) && matches!(settings.encoder, Encoder::Hardware | Encoder::Auto) {
+                format::Pixel::NV12
+            } else {
+                format::Pixel::YUV420P
+            };
+        builder.set_format(pixel);
         builder.set_time_base((1, settings.fps));
         builder.set_frame_rate(Some((settings.fps, 1)));
         builder.set_bit_rate(settings.bitrate as usize);
@@ -60,7 +66,7 @@ impl SoftwareEncoder {
             ("h264_nvenc", &[("preset", "p4"), ("rc", "vbr")]),
             ("h264_amf", &[]),
             ("h264_qsv", &[]),
-            ("h264_mf", &[]),
+            ("h264_mf", &[("hw_encoding", "1")]),
         ];
         let preferred_b = if settings.size_limited { 3 } else { 0 };
         let mut last_error = None;
@@ -135,11 +141,16 @@ impl SoftwareEncoder {
         ))
     }
 
-    /// The caller owns the I420 planes until this function returns. FFmpeg copies
+    #[cfg(windows)]
+    pub(super) fn uses_nv12(&self) -> bool {
+        self.codec.format() == format::Pixel::NV12
+    }
+
+    /// The caller owns the mapped planes until this function returns. FFmpeg copies
     /// non-reference-counted input if the encoder needs to retain it.
     unsafe fn encode(&mut self, planes: *const u8, stride: i32, pts: i64) -> Result<()> {
         let mut image = frame::Video::empty();
-        image.set_format(format::Pixel::YUV420P);
+        image.set_format(self.codec.format());
         image.set_width(self.codec.width());
         image.set_height(self.codec.height());
         image.set_pts(Some(pts));
@@ -150,10 +161,14 @@ impl SoftwareEncoder {
             let raw = &mut *image.as_mut_ptr();
             raw.data[0] = planes.cast_mut();
             raw.data[1] = planes.add(chroma_offset).cast_mut();
-            raw.data[2] = planes.add(chroma_offset + chroma_offset / 4).cast_mut();
             raw.linesize[0] = stride;
-            raw.linesize[1] = stride / 2;
-            raw.linesize[2] = stride / 2;
+            if self.codec.format() == format::Pixel::NV12 {
+                raw.linesize[1] = stride;
+            } else {
+                raw.data[2] = planes.add(chroma_offset + chroma_offset / 4).cast_mut();
+                raw.linesize[1] = stride / 2;
+                raw.linesize[2] = stride / 2;
+            }
             raw.duration = 1;
         }
 
@@ -195,7 +210,7 @@ pub unsafe extern "C" fn consume(
     stride: i32,
     pts: i64,
 ) -> bool {
-    // Called synchronously on the render thread, after the Metal command has completed.
+    // Called synchronously on the render thread, after GPU readback has completed.
     let encoder = unsafe { &mut *context.cast::<SoftwareEncoder>() };
     match unsafe { encoder.encode(planes, stride, pts) } {
         Ok(()) => true,

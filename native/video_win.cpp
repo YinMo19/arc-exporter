@@ -51,7 +51,7 @@ struct alignas(16) PackConstants {
     uint32_t width;
     uint32_t height;
     uint32_t stride;
-    uint32_t pad;
+    uint32_t nv12;
 };
 
 struct FrameSlot {
@@ -161,15 +161,13 @@ static ComPtr<IDXGIAdapter1> selectHighPerformanceAdapter() {
 
 static HRESULT createD3D11Device(ID3D11Device **outDevice, ID3D11DeviceContext **outContext) {
     ComPtr<IDXGIAdapter1> adapter = selectHighPerformanceAdapter();
-    const D3D_FEATURE_LEVEL levels[] = {
-        D3D_FEATURE_LEVEL_11_1,
-        D3D_FEATURE_LEVEL_11_0,
+    const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+    auto create = [&](IDXGIAdapter *gpu, D3D_DRIVER_TYPE driver) {
+        return D3D11CreateDevice(gpu, driver, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, &level, 1,
+                                 D3D11_SDK_VERSION, outDevice, nullptr, outContext);
     };
-    D3D_FEATURE_LEVEL chosen = D3D_FEATURE_LEVEL_11_0;
-    return D3D11CreateDevice(adapter.Get(),
-                             adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                             D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, ARRAYSIZE(levels),
-                             D3D11_SDK_VERSION, outDevice, &chosen, outContext);
+    HRESULT hr = create(adapter.Get(), adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE);
+    return SUCCEEDED(hr) ? hr : create(nullptr, D3D_DRIVER_TYPE_WARP);
 }
 
 static bool compileBlob(const void *src, size_t len, const char *entry, const char *target,
@@ -443,7 +441,10 @@ static bool uploadVertices(Exporter *exp, const void *vertices, size_t bytes, ch
     }
     if (!exp->vertexBuffer || exp->vertexCapacity < bytes) {
         exp->vertexBuffer.Reset();
-        exp->vertexCapacity = std::max<size_t>(bytes * 2, 4096);
+        if (bytes > UINT32_MAX) {
+            return fail(error, "Vertex data exceeds the D3D11 buffer size limit");
+        }
+        exp->vertexCapacity = std::clamp<size_t>(bytes * 2, 4096, UINT32_MAX);
         D3D11_BUFFER_DESC vbDesc = {};
         vbDesc.ByteWidth = static_cast<UINT>(exp->vertexCapacity);
         vbDesc.Usage = D3D11_USAGE_DYNAMIC;
@@ -595,7 +596,7 @@ extern "C" bool can_decode_av1() {
 }
 
 extern "C" void *video_open(const char * /*path*/, int width, int height, int fps, int /*bitrate*/,
-                            bool rec709, const SceneAssets *assets, FrameConsumer consume,
+                            bool rec709, bool nv12, const SceneAssets *assets, FrameConsumer consume,
                             char *error) {
     if (!consume) {
         fail(error, "Windows exporter requires an FFmpeg frame consumer");
@@ -644,7 +645,7 @@ extern "C" void *video_open(const char * /*path*/, int width, int height, int fp
     }
 
     PackConstants packConst = {static_cast<uint32_t>(width), static_cast<uint32_t>(height),
-                               exp->planeStride, 0};
+                               exp->planeStride, nv12 ? 1u : 0u};
     D3D11_BUFFER_DESC cbDesc = {};
     cbDesc.ByteWidth = sizeof(PackConstants);
     cbDesc.Usage = D3D11_USAGE_IMMUTABLE;

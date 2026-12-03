@@ -10,21 +10,25 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $dist = New-Item -ItemType Directory -Force -Path "dist"
 $build = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
-$exe = Join-Path $dist "arc-exporter.exe"
-Copy-Item "$build/$target/release/arc-exporter.exe" $exe -Force
-$files = @($exe)
-foreach ($name in "avcodec-62", "avfilter-11", "avformat-62", "avutil-60", "swresample-6", "swscale-9") {
-    $dll = Join-Path $dist "$name.dll"
-    Copy-Item "$env:FFMPEG_DIR/bin/$name.dll" $dll -Force
-    $files += $dll
+$stage = if ($Archive) {
+    New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
+} else {
+    $dist
 }
-
-if ($Archive) {
-    $licenseDir = New-Item -ItemType Directory -Force -Path "$dist/license"
-    Copy-Item "$env:FFMPEG_DIR/LICENSE" "$licenseDir/FFmpeg.txt" -Force
-    $zipName = "arc-exporter-windows-x86_64.zip"
-    $zip = Join-Path $dist $zipName
-    Compress-Archive -LiteralPath ($files + $licenseDir.FullName) -DestinationPath $zip -Force
-    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content "$zip.sha256" "$hash  $zipName" -Encoding ascii
+try {
+    Copy-Item "$build/$target/release/arc-exporter.exe" $stage -Force
+    foreach ($name in "avcodec-62", "avfilter-11", "avformat-62", "avutil-60", "swresample-6", "swscale-9") {
+        Copy-Item "$env:FFMPEG_DIR/bin/$name.dll" $stage -Force
+    }
+    if ($Archive) {
+        $licenseDir = New-Item -ItemType Directory "$stage/license"
+        Copy-Item "$env:FFMPEG_DIR/LICENSE" "$licenseDir/FFmpeg.txt"
+        $zipName = "arc-exporter-windows-x86_64.zip"
+        $zip = Join-Path $dist $zipName
+        Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+        $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        Set-Content "$zip.sha256" "$hash  $zipName" -Encoding ascii
+    }
+} finally {
+    if ($Archive) { Remove-Item -LiteralPath $stage.FullName -Recurse -Force }
 }

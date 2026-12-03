@@ -113,7 +113,7 @@ cbuffer PackParams : register(b0) {
     uint frameWidth;
     uint frameHeight;
     uint planeStride;
-    uint _packPad;
+    uint useNv12;
 };
 
 Texture2D<float4> packSource : register(t0);
@@ -137,6 +137,7 @@ void packI420(uint3 tid : SV_DispatchThreadID) {
     uint yRow1[2] = {0u, 0u};
     uint cbWord = 0u;
     uint crWord = 0u;
+    uint2 uvWords = uint2(0u, 0u);
 
     [unroll]
     for (uint k = 0u; k < 4u; ++k) {
@@ -163,6 +164,7 @@ void packI420(uint3 tid : SV_DispatchThreadID) {
             uint cr = uint(round(128.0f + 112.0f * (avg.r - y) / (1.0f - luma.r))) & 0xFFu;
             cbWord |= cb << (k * 8u);
             crWord |= cr << (k * 8u);
+            uvWords[wordIdx] |= (cb | (cr << 8u)) << shift;
         }
     }
 
@@ -170,6 +172,10 @@ void packI420(uint3 tid : SV_DispatchThreadID) {
     planes.Store2((baseY + 1u) * planeStride + baseX, uint2(yRow1[0], yRow1[1]));
 
     uint lumaBytes = frameHeight * planeStride;
+    if (useNv12 != 0u) {
+        planes.Store2(lumaBytes + tid.y * planeStride + baseX, uvWords);
+        return;
+    }
     uint chromaOffset = lumaBytes + tid.y * (planeStride / 2u) + tid.x * 4u;
     planes.Store(chromaOffset, cbWord);
     planes.Store(chromaOffset + lumaBytes / 4u, crWord);
