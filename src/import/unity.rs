@@ -17,6 +17,68 @@ use std::{
 };
 
 pub(super) const TEXTURES: &[&str] = &[
+    "hp_bar_chuni",
+    "hp_bar_chuni_clear",
+    "hp_bar_easy",
+    "hp_bar_easy_clear",
+    "hp_bar_grade",
+    "hp_bar_tempest_up",
+    "hp_bar_tempest_down",
+    "track_black",
+    "track_dark_nijuusei",
+    "track_rei",
+    "track_dark_vs",
+    "track_tempestissimo",
+    "track_colorless",
+    "track_arcana",
+    "track_finale",
+    "track_pentiment",
+    "track_critical_line_dynamix",
+    "track_critical_line_colorless",
+    "SingleLineLight",
+    "SingleLineConflict",
+    "single2_line_light",
+    "single2_line_conflict",
+    "particle_arc_2",
+    "particle_arc_3",
+    "note_colorless",
+    "note_mirai_light",
+    "note_mirai_conflict",
+    "sfx_d_core",
+    "sfx_l_core",
+    "sfx_d_note",
+    "sfx_l_note",
+    "clear_pure",
+    "grade_ex+",
+    "end_back_p",
+    "end_mid_p",
+    "end_stripe_top_p",
+    "end_stripe_bottom_p",
+    "diamond",
+    "diamond_dynamix_light",
+    "diamond_garakuta",
+    "diamond_ikazuchi",
+    "diamond_mirai_conflict",
+    "diamond_mirai_light",
+    "diamond_shiawase",
+    "diamond_ringedgenesis",
+    "diamond_ts_light",
+    "diamond_vs_conflict",
+    "diamond_vs_light",
+    "diamond_worldvanquisher",
+    "byd_diamond_conflict",
+    "byd_diamond_light",
+    "cube",
+    "arcahv_diamond",
+    "omatsuri_overlay_light",
+    "etherstrike_diamond",
+    "triangle_light",
+    "single_light",
+    "single_conflict",
+    "single2_light",
+    "single2_conflict",
+    "Info2",
+    "note_sfx",
     "ArcBody",
     "ArcBodyHighlight",
     "ArcCap",
@@ -195,7 +257,30 @@ fn write_texture(
         u32::try_from(texture.width)?,
         u32::try_from(texture.height)?,
     );
+    ensure!(
+        width > 0 && height > 0 && width <= 16384 && height <= 16384,
+        "invalid texture size for {}",
+        texture.name
+    );
     let image = match texture.format {
+        10 | 12 | 28 | 29 => {
+            let mut pixels = vec![0; width as usize * height as usize];
+            let decode = match texture.format {
+                10 => texture2ddecoder::decode_bc1a,
+                12 => texture2ddecoder::decode_bc3,
+                _ => texture2ddecoder::decode_unity_crunch,
+            };
+            decode(bytes, width as usize, height as usize, &mut pixels)
+                .map_err(anyhow::Error::msg)?;
+            let rgba = pixels
+                .into_iter()
+                .flat_map(|p| {
+                    let [b, g, r, a] = p.to_le_bytes();
+                    [r, g, b, a]
+                })
+                .collect();
+            RgbaImage::from_raw(width, height, rgba).map(DynamicImage::ImageRgba8)
+        }
         3 => RgbImage::from_raw(width, height, bytes.to_vec()).map(DynamicImage::ImageRgb8),
         4 => RgbaImage::from_raw(width, height, bytes.to_vec()).map(DynamicImage::ImageRgba8),
         format => bail!(
@@ -265,7 +350,18 @@ pub(super) fn extract(data: &Path, pack: &Path) -> Result<HashMap<String, Clip>>
                 }
                 ClassId::AudioClip => {
                     let clip: Clip = file.read(obj, &types, &mut reader)?;
-                    if matches!(clip.name.as_str(), "song_confirm" | "shutter_open") {
+                    if matches!(
+                        clip.name.as_str(),
+                        "song_confirm"
+                            | "shutter_open"
+                            | "hp_clear"
+                            | "char_activate"
+                            | "track_pure"
+                            | "shutter_close"
+                            | "grade_appear"
+                            | "res_full"
+                            | "res_loop"
+                    ) {
                         cues.entry(clip.name.clone()).or_insert(clip);
                     }
                 }

@@ -1,10 +1,13 @@
 mod decode;
 mod encode;
 mod filter;
+mod levels;
+pub(crate) use levels::Levels;
+mod cues;
 mod original;
 
 use crate::assets;
-use crate::chart::{Chart, Sound};
+use crate::chart::{Chart, Sound, gauge::Gauge};
 use anyhow::{Result, ensure};
 pub(crate) use decode::{duration, read};
 pub(crate) use encode::Track;
@@ -94,7 +97,7 @@ impl<'a> Impacts<'a> {
             .chart
             .sounds
             .iter()
-            .filter(|_| mix.gain > 0.)
+            .filter(|_| mix.hit_gain > 0.)
             .map(|(t, s)| {
                 (
                     (i64::from(*t) + i64::from(mix.chart.offset)) * 48 - start,
@@ -116,7 +119,7 @@ impl<'a> Impacts<'a> {
             events,
             sounds,
             longest,
-            gain: mix.gain,
+            gain: mix.hit_gain,
         })
     }
 
@@ -133,12 +136,17 @@ impl<'a> Impacts<'a> {
 
 pub(crate) struct Mix<'a> {
     pub chart: &'a Chart,
+    pub gauge: &'a Gauge,
+    pub fps: i32,
     pub dir: &'a Path,
     pub app: Option<&'a Path>,
     pub music: &'a Path,
     pub start: f64,
     pub len: f64,
     pub gain: f32,
+    pub music_gain: f32,
+    pub hit_gain: f32,
+    pub gauge_gain: f32,
     pub hitsounds_first: bool,
     pub lead_in: f64,
     pub lead_out: f64,
@@ -171,13 +179,14 @@ fn opening_audio(
 
 impl Mix<'_> {
     pub fn encode(&self) -> Result<Vec<Track>> {
-        if self.gain == 0. {
-            return Ok(vec![original::encode(self)?]);
+        let cues = cues::load(self)?;
+        if self.hit_gain == 0. {
+            return Ok(vec![original::encode(self, &cues)?]);
         }
 
         let (music, mixed) = rayon::join(
-            || crate::cancel::worker(|| original::encode(self)),
-            || crate::cancel::worker(|| self.encode_mix()),
+            || crate::cancel::worker(|| original::encode(self, &cues)),
+            || crate::cancel::worker(|| self.encode_mix(&cues)),
         );
         let (music, mixed) = crate::cancel::results(music, mixed)?;
         if self.hitsounds_first {
@@ -187,9 +196,16 @@ impl Mix<'_> {
         }
     }
 
-    fn encode_mix(&self) -> Result<Track> {
+    fn encode_mix(&self, cues: &[cues::Cue]) -> Result<Track> {
         let hits = Impacts::prepare(self)?;
-        let mut aac = encode::Aac::new(!hits.events.is_empty())?;
+        let mut aac = encode::Aac::new(!hits.events.is_empty() || !cues.is_empty())?;
+
+        let mix_effects = |cursor, buffer: &mut [Stereo]| {
+            hits.apply(cursor, buffer);
+            for cue in cues {
+                cue.apply(cursor, buffer);
+            }
+        };
 
         let start = decode::at(self.start);
         let frames = decode::at(self.len);
@@ -201,8 +217,12 @@ impl Mix<'_> {
         }
         decode::read(self.music, start..start + frames, |music| {
             buffer.clear();
-            buffer.extend_from_slice(music);
-            hits.apply(cursor, &mut buffer);
+            buffer.extend(
+                music
+                    .iter()
+                    .map(|&(l, r)| (l * self.music_gain, r * self.music_gain)),
+            );
+            mix_effects(cursor, &mut buffer);
             aac.push(&buffer)?;
             cursor += buffer.len() as i64;
             Ok(())
@@ -218,7 +238,7 @@ impl Mix<'_> {
         while cursor < end {
             buffer.clear();
             buffer.resize((end - cursor).min(1024) as usize, (0., 0.));
-            hits.apply(cursor, &mut buffer);
+            mix_effects(cursor, &mut buffer);
             aac.push(&buffer)?;
             cursor += buffer.len() as i64;
         }

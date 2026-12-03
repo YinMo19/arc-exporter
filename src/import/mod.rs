@@ -87,7 +87,7 @@ impl Import {
         fs::File::create(pack.join(MARKER))?;
         publish(&pack, &output, parent)?;
         println!(
-            "Imported {} textures, {} fonts and 3 sounds to {}",
+            "Imported {} textures, {} fonts and 10 sounds to {}",
             unity::TEXTURES.len(),
             unity::FONTS.len(),
             output.display()

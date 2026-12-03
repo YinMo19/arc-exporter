@@ -1,6 +1,6 @@
 [package]
 name = "arc-exporter"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 exclude = ["/assets/", "/dist/", "/target/"]
 license = "GPL-2.0-or-later"
@@ -21,6 +21,9 @@ tempfile = "3"
 ffmpeg-next = { version = "8", default-features = false, features = ["format", "filter", "software-resampling"] }
 rayon = "1.12.0"
 indicatif = "0.18"
+mlua = { version = "0.12.3", default-features = false, features = ["lua52", "serde", "vendored"] }
+rquickjs = { version = "0.15.0", default-features = false }
+texture2ddecoder = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

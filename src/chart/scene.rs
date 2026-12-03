@@ -2,6 +2,7 @@ use anyhow::{Result, ensure};
 
 #[derive(Default)]
 pub struct SceneControls {
+    pub scripts: Vec<crate::storyboard::Command>,
     pub redlines: RedLines,
     pub debris: SpriteOpacity,
     pub distortion: SpriteOpacity,
@@ -12,7 +13,7 @@ pub struct SceneControls {
 }
 
 impl SceneControls {
-    pub(super) fn sort(&mut self) {
+    pub(crate) fn sort(&mut self) {
         self.movement.0.sort_by_key(|e| e.start);
         self.redlines.prepare();
         self.debris.prepare();
@@ -33,7 +34,7 @@ struct Transition {
 pub struct TransitionTrack(Vec<Transition>);
 
 impl TransitionTrack {
-    pub(super) fn push(&mut self, start: i32, duration: f64, enabled: bool) -> Result<()> {
+    pub(crate) fn push(&mut self, start: i32, duration: f64, enabled: bool) -> Result<()> {
         ensure!(duration >= 0., "negative scene transition duration");
         self.0.push(Transition {
             start,
@@ -119,7 +120,7 @@ struct RedLine {
 pub struct RedLines(Vec<RedLine>);
 
 impl RedLines {
-    pub(super) fn push(&mut self, start: i32, seconds: f64) -> Result<()> {
+    pub(crate) fn push(&mut self, start: i32, seconds: f64) -> Result<()> {
         let end = f64::from(start) + (seconds * 1000.).trunc();
         ensure!(end.is_finite() && seconds >= 0., "invalid redline duration");
         // One chooses a random pixel row for each instance, including simultaneous lines.
@@ -188,7 +189,7 @@ impl Fade {
 pub struct TrackDisplay(Vec<Fade>);
 
 impl TrackDisplay {
-    pub(super) fn push(&mut self, start: i32, duration: f64, target: f64) -> Result<()> {
+    pub(crate) fn push(&mut self, start: i32, duration: f64, target: f64) -> Result<()> {
         ensure!(
             duration.is_finite() && duration >= 0.,
             "invalid track fade duration"

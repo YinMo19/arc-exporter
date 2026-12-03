@@ -192,12 +192,7 @@ impl super::SceneControls {
         Ok(())
     }
 
-    fn parse_event(
-        &mut self,
-        event: &str,
-        group: &mut Group,
-        warnings: &mut Vec<String>,
-    ) -> Result<()> {
+    fn parse_event(&mut self, event: &str, group: &mut Group, group_index: usize) -> Result<()> {
         let v = fields(event, "scenecontrol")?;
         ensure!(v.len() >= 2, "expected a scenecontrol time and name");
         let time = i(v[0])?;
@@ -246,11 +241,14 @@ impl super::SceneControls {
                 | "arcahvdistort" | "hidegroup" | "enwidenlanes" | "enwidencamera",
                 _,
             ) => bail!("invalid arguments for scenecontrol {}", v[1]),
-            (name, [] | [_, _]) if !name.is_empty() => {
-                group.extensions.push(event.to_owned());
-                warnings.push(format!(
-                    "custom scenecontrol {name} requires its external controller to render"
-                ));
+            (name, args) if !name.is_empty() => {
+                let args = args.iter().map(|v| num(v)).collect::<Result<Vec<_>>>()?;
+                self.scripts.push(crate::storyboard::Command {
+                    time,
+                    group: group_index,
+                    name: name.to_owned(),
+                    args,
+                });
                 Ok(())
             }
             _ => bail!("invalid scenecontrol event"),
@@ -341,7 +339,7 @@ impl Parser {
         let event = l.strip_suffix(';').context("missing semicolon")?;
         let group = &mut self.groups[self.group];
         if event.starts_with("scenecontrol(") {
-            return self.controls.parse_event(event, group, warnings);
+            return self.controls.parse_event(event, group, self.group);
         }
         if event.starts_with("camera(") {
             return self.controls.parse_camera(event);

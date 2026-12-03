@@ -83,6 +83,7 @@ float4 playfieldFragment(Varyings input) : SV_Target {
 
     pixel *= input.color;
     pixel.rgb *= pixel.a;
+    if (input.material == 4u) pixel.a = 0;
     return pixel;
 }
 

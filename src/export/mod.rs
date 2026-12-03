@@ -5,6 +5,7 @@ use outputs::Destination;
 
 use crate::{
     audio,
+    chart::gauge::Gauge,
     cli::Args,
     progress,
     project::{self, Project},
@@ -39,7 +40,7 @@ impl Clip {
 
         let full = args.start == 0. && args.duration.is_none() && !args.gameplay_only;
         let (lead_in, lead_out) = if full {
-            (INTRO_SECONDS as f64, 4.2)
+            (INTRO_SECONDS as f64, 4.2 + args.result_seconds)
         } else {
             (0., 0.)
         };
@@ -60,6 +61,7 @@ struct Playback<'a> {
     project: &'a Project,
     total: f64,
     skin: &'a Skin,
+    gauge: &'a Gauge,
     settings: VideoSettings,
     speed: f64,
 }
@@ -80,6 +82,7 @@ impl Playback<'_> {
             self.project.base_bpm(),
             self.speed,
             project::preferences(),
+            self.gauge,
         );
 
         // Camera tilt depends on previous ticks. Replay only its state, with the full movie's clock.
@@ -144,6 +147,12 @@ impl Playback<'_> {
             if clip.lead_in > 0. && elapsed < 4.9 {
                 scene.opening(elapsed);
             }
+            if clip.lead_out > 0. && song_time >= self.total {
+                let ticks = &self.project.chart.ticks;
+                let judged =
+                    ticks.partition_point(|&t| f64::from(t) <= self.chart_time(self.total));
+                scene.ending(song_time - self.total, judged, ticks.len());
+            }
             video.frame(&scene.vertices)?;
 
             progress.set_position((i + 1) as u64);
@@ -158,21 +167,26 @@ pub fn run(args: Args) -> Result<()> {
     let clock = Instant::now();
     args.validate()?;
     let settings = args.video_settings()?;
-    let p = Project::open(&args)?;
+    let mut p = Project::open(&args)?;
 
     let dest = Destination::create(&args, &p.dir)?;
     let speed = project::note_speed(&args)?;
 
     let hud_scale = (settings.width as f32 / 1920.).min(settings.height as f32 / 1080.);
-    let (skin, duration) = rayon::join(
-        || p.skin(args.skin.as_deref(), hud_scale),
-        || audio::duration(&p.music),
-    );
+    let total =
+        audio::duration(&p.music).with_context(|| format!("reading {}", p.music.display()))?;
+    let story = crate::storyboard::Storyboard::bake(&mut p.chart, &p.dir, total, args.fps)?;
 
-    let total = duration.with_context(|| format!("reading {}", p.music.display()))?;
-    let skin = skin?;
-
+    let gauge_mode = args
+        .gauge
+        .or_else(|| project::preferences()["HpBarChange"].as_i64())
+        .unwrap_or(1);
+    let ending =
+        args.frame.is_none() && args.start == 0. && args.duration.is_none() && !args.gameplay_only;
+    let skin = p.skin(args.skin.as_deref(), hud_scale, story, gauge_mode, ending)?;
+    let gauge = Gauge::new(&p.chart, total, args.fps, skin.level_eleven, gauge_mode);
     let playback = Playback {
+        gauge: &gauge,
         project: &p,
         total,
         skin: &skin,
@@ -185,14 +199,20 @@ pub fn run(args: Args) -> Result<()> {
     }
 
     let clip = Clip::new(&args, total)?;
+    let levels = audio::Levels::read(&args)?;
     let mix = audio::Mix {
         chart: &p.chart,
+        gauge: &gauge,
+        fps: settings.fps,
         dir: &p.dir,
         app: args.one_app.as_deref(),
         music: &p.music,
         start: clip.start,
         len: clip.length,
-        gain: args.sfx_volume,
+        gain: levels.effect,
+        hit_gain: levels.hit,
+        gauge_gain: levels.gauge,
+        music_gain: levels.music,
         hitsounds_first: args.hitsounds,
         lead_in: clip.lead_in,
         lead_out: clip.lead_out,

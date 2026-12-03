@@ -153,7 +153,11 @@ impl Scene<'_> {
         let [c, d] = edge(height + 0.3, z);
         let [e, f] = edge(height - 0.3, z);
         let [g, h] = edge(height - 0.3, back);
-        let sprite = self.skin.get("tap_l");
+        let sprite = self.skin.get(if style.sound_effect {
+            "sfx_l_note"
+        } else {
+            "tap_l"
+        });
         let colors = [tint(style.color, alpha.min(0.96)); 4];
 
         // The built-in cube uses independent UVs for each face.
@@ -168,5 +172,17 @@ impl Scene<'_> {
             self.world_quad([e, f, h, g], sprite, colors);
         }
         self.world_quad([f, e, c, d], sprite, colors);
+        if style.sound_effect {
+            let s = self.sky(x, y, z);
+            let size = (s.p[1] - self.project(x, height + 0.6, z).p[1]).abs();
+            self.img(
+                "sfx_l_core",
+                s.p[0] - size / 2.,
+                s.p[1] - size / 2.,
+                size,
+                size,
+                tint(WHITE, alpha),
+            );
+        }
     }
 }

@@ -137,6 +137,7 @@ impl Judgements {
                         t: n.t,
                         xy: [(*l as f64 - 1.5) / 2., 0.],
                         sky: false,
+                        custom_effect: false,
                         sustained: false,
                     });
                     self.ticks.push(n.t)
@@ -158,6 +159,7 @@ impl Judgements {
                         t: s,
                         xy: a.point(n.phase(s as f64)),
                         sky: true,
+                        custom_effect: a.fx.is_some(),
                         sustained: false,
                     });
                 }
@@ -176,6 +178,7 @@ impl Judgements {
                     t,
                     xy,
                     sky,
+                    custom_effect: false,
                     sustained: true,
                 }
             }));

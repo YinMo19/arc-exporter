@@ -42,6 +42,23 @@ impl Scene<'_> {
                 self.divider(x, lanes);
             }
         }
+        if let Some(key) = self.skin.side {
+            let line = self.skin.get(key);
+            for world_x in [-4., 4.] {
+                let x = 0.5 - world_x / 8.5;
+                let dx = 0.64 / 8.5;
+                self.world_quad(
+                    [
+                        [x - dx, 9.71, 0.5],
+                        [x + dx, 9.71, 0.5],
+                        [x + dx, 4.59, 0.5],
+                        [x - dx, 4.59, 0.5],
+                    ],
+                    line,
+                    [WHITE; 4],
+                );
+            }
+        }
         if alpha < 1. {
             for vertex in &mut self.vertices[first..] {
                 vertex.color = tint(vertex.color, alpha as f32);

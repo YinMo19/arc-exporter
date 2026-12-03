@@ -1,6 +1,6 @@
 # arc-exporter
 
-After saving a chart in Arcade-One, use this macOS CLI to export it as an MP4 or a single PNG frame. Full exports default to **120 fps** and use One's aspect ratio and note speed. If the preset's long edge is under 1920 pixels and its short edge is under 1080 pixels, the exporter renders at twice the preset width and height. The target bitrate scales with pixel count and frame rate. On the development machine, a full export uses **2248 × 1708, H.264, with a target of 80 Mbps**. Use `--max-mb 100` to have the exporter choose a video bitrate that fits the entire MP4 within 100 MB. Both modes support the opening, ending, original music and hit sounds.
+After saving a chart in Arcade-One, use this macOS and Windows CLI to export it as an MP4 or a single PNG frame. Full exports default to **120 fps** and use One's aspect ratio and note speed. If the preset's long edge is under 1920 pixels and its short edge is under 1080 pixels, the exporter renders at twice the preset width and height. The target bitrate scales with pixel count and frame rate. On the development machine, a full export uses **2248 × 1708, H.264, with a target of 80 Mbps**. Use `--max-mb 100` to have the exporter choose a video bitrate that fits the entire MP4 within 100 MB. Both modes support the opening, ending, original music and hit sounds.
 
 ## Usage
 
@@ -20,7 +20,7 @@ From the installation directory, run `.\arc-exporter.exe import --app "C:\path\t
 
 The built-in Rust importer reads the local Unity bundle and sound banks offline. On macOS it writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
 
-By default, each export gets the next available filename in the song directory, starting with `Rendering/arc-exp-v1.mp4`, then `arc-exp-v2.mp4`. The terminal shows the number of frames completed, the rendering speed and the estimated time remaining. When you specify an output with `-o`, add `--force` to replace an existing file once the new MP4 has finished muxing. A full export includes the opening animation. The music starts at 8 seconds, and the picture stays on screen for 4.2 seconds after the song ends.
+By default, each export gets the next available filename in the song directory, starting with `Rendering/arc-exp-v1.mp4`, then `arc-exp-v2.mp4`. The terminal shows the number of frames completed, the rendering speed and the estimated time remaining. When you specify an output with `-o`, add `--force` to replace an existing file once the new MP4 has finished muxing. A full export starts the music at 8 seconds. After the song, the clear fanfare plays, the shutters close, and the result screen opens at 4.2 seconds. The result stays on screen for 6 seconds by default. Use `--result-seconds 0` to end at the transition, or `--gameplay-only` to export just the song.
 
 ```sh
 arc-exporter . --hitsounds
@@ -31,7 +31,7 @@ arc-exporter 2.aff --start 72.5 --duration 8 -o Rendering/check.mp4 --force
 arc-exporter . --width 1920 --height 1080 --fps 60 --bitrate 12 -o Rendering/wide.mp4
 ```
 
-To export a PNG, specify a time measured from the start of the music. The frame rate (`--fps`) determines which frame contains that instant. At 60 fps, for example, 47.043 seconds falls in frame 2822 (counting from zero), which starts at 47.033333 seconds. The exporter reads the frame directly from Metal. PNGs are saved as `Rendering/arc-exp-vN.png` and have their own numbering sequence.
+To export a PNG, specify a time measured from the start of the music. The frame rate (`--fps`) determines which frame contains that instant. At 60 fps, for example, 47.043 seconds falls in frame 2822 (counting from zero), which starts at 47.033333 seconds. The exporter reads the frame directly from the GPU. PNGs are saved as `Rendering/arc-exp-vN.png` and have their own numbering sequence.
 
 ```sh
 arc-exporter . --frame 47.043
@@ -40,7 +40,7 @@ arc-exporter 2.aff --frame 1:12.500 -o frame.png
 
 `--frame` also accepts whole milliseconds, for example `47043ms`.
 
-In a full export, the default audio track plays the opening cue, followed by the original song at 8 seconds. Gameplay hit sounds are on the mixed track, where the last hit can ring out over the ending. With `--hitsounds`, the 48 kHz stereo AAC mix becomes the first audio track and plays by default. The separate music track uses 24-bit Apple Lossless (ALAC) and preserves the source sample rate and channel count. You can switch tracks in the player with either default. Use `--sfx-volume 0` to export the original music alone.
+In a full export, the default audio track plays the opening cue, followed by the original song at 8 seconds. Both tracks include the selected gauge’s threshold cues. Overflow plays a clear cue at 70 and a skill activation cue at 100. One checks the gauge on each frame, so jumping past the one-point trigger window skips the sound. The hidden gauge can still play the clear cue. Hard, Grade and Tempest have neither sound. Rerun `arc-exporter import` to add them to an older asset pack. Gameplay hit sounds are on the mixed track, where the last hit can ring out over the ending. With `--hitsounds`, the 48 kHz stereo AAC mix becomes the first audio track and plays by default. The separate music track uses 24-bit Apple Lossless (ALAC) and preserves the source sample rate and channel count. You can switch tracks in the player with either default. Use `--sfx-volume 0` to export the original music alone.
 
 For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-only` for a full export that matches the length of the song.
 
@@ -49,7 +49,11 @@ For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-onl
 | `--difficulty 2` | Select the difficulty when the input is a directory. The default is the last difficulty edited in One, falling back to 2. |
 | `--speed 5.4` | Override One's note scroll speed. |
 | `--hitsounds` | Make the mix of music and hit sounds the first and default audio track. |
-| `--sfx-volume 0.65` | Set the gain for the opening cue and hit sounds. |
+| `--sfx-volume 0.65` | Set the shared gain for opening, result, gauge and hit sounds. |
+| `--one-mix` | Read the music, effect and gauge gains saved in One. |
+| `--music-volume`, `--gauge-volume`, `--hit-volume` | Set individual gains. Music defaults to 1.0. The other two inherit the shared effect gain. |
+| `--gauge 0..13` | Select a gauge for this export. By default the exporter uses One’s preference. |
+| `--result-seconds 6` | Set the length of the result screen on full exports. |
 | `--width`, `--height` | Set output dimensions in pixels. If you supply one dimension, the other comes from One's original preset. |
 | `--transfer bt709` | Convert the rendered sRGB image to the BT.709 transfer curve and tag the video accordingly. The default, `srgb`, matches One. |
 | `--fps` | Set the number of frames rendered per second. Defaults to 120. |
@@ -63,6 +67,8 @@ For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-onl
 ## Rendering and chart support
 
 The HUD uses Exo Regular for the score, Exo SemiBold for the gauge value, GeosansLight Bold for the combo, and Kazesawa for the title, artist and difficulty. The imported Noto CJK font supplies missing glyphs. The pause button, score panel, gauge, jacket placeholder, opening shutters and hit-effect animation frames come from the local One installation. The HUD scales with the canvas. Notes and arcs use perspective projection in world space, with camera distance and field of view adjusted to the viewport aspect ratio. Long titles are compressed horizontally to fit One's panel width.
+
+The importer reads the track, note, judgment line, diamond and particle variants selected by the project. After upgrading from 0.4, rerun `arc-exporter import` to populate the additional textures and sounds.
 
 The default skin is based on the ARM64 binary, scenes and compiled Metal shaders from Arcade-One 4.0.0 (build 170). The addresses below are offsets within that build's GameAssembly image.
 
@@ -89,7 +95,7 @@ The exporter looks for OGG and JPG files with the same basename as the AFF, fall
 
 Supported chart features include taps and holds on lanes 0–5, three arc colors, traces, arctaps, arc smoothness, connection lines between simultaneous floor and sky notes, and independent scroll speeds for each timing group. The parser also supports `noinput`, `anglex` / `angley` approach angles for sky notes, `fadingholds`, AudioOffset and TimingPointDensityFactor. A custom hit sound named `foo_wav` uses `foo.wav` from the song directory. Camera events support translation, rotation, overlapping movements, `qi` / `qo` easing and `reset`. Other supported effects include `designant` decorative traces and sky notes, `tracecolRRGGBB`, variable-width sky notes and the built-in `arcahvdebris` and `arcahvdistort` background fades.
 
-Events can span lines or share a line, and lines can end with comments. Reversed start and end times are corrected according to Arcade-plus rules. Invalid lane numbers and arctaps outside their parent arc are reported with line numbers and skipped. The parser preserves the time, position and direction of experimental `flick` events. These events produce no graphics or judgments during export. External script controllers are reported with line numbers. Rendering custom scene scripts requires their corresponding runtime.
+Events can span lines or share a line, and lines can end with comments. Reversed start and end times are corrected according to Arcade-plus rules. Invalid lane numbers and arctaps outside their parent arc are reported with line numbers and skipped. The parser preserves the time, position and direction of experimental `flick` events. These events produce no graphics or judgments during export. Custom scene controllers can load Lua 5.2 and JavaScript from the song’s `Scenecontrol` directory or One’s shared `Scenecontrol` directory. Both runtimes are built into the CLI. The exporter evaluates init scripts, AFF command handlers and registered animation callbacks on the export clock. It records changes to sprites, text, layers, HUD controllers and built-in lane or timing-group visibility before rendering. Size-budget retries reuse this timeline. Charts without scripts skip this step. Unsupported controller calls report the script name and event time. Custom Unity materials, exact particle randomness and full Unity text layout remain outside the verified coverage.
 
 An editor screenshot from One at 25.470 seconds and scroll speed 5.5 was used to check the arc head, cursor, height indicator and the Sky Input line crossing a floor note. Judgment particles appear in different states when the editor is paused and during autoplay. In revision 8 of the chart, the case where two holds obscured the blue and red arcs was reproduced at 160.183333 seconds, with a displayed score of 09870734 and a combo of 1024. Export frame 9611 with `--frame 160184ms --fps 60`. Song title rendering preserves subpixel sampling precision at the target dimensions. The score uses One's 83-point Exo glyphs and their actual advance widths. Outlines and drop shadows are baked into the glyph atlas.
 

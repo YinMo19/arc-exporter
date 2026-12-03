@@ -6,10 +6,11 @@ mod hud;
 mod notes;
 mod opening;
 mod overlay;
+mod storyboard;
 mod track;
 
 use crate::{
-    chart::{Arc, Chart, Group, Kind, Note},
+    chart::{Arc, Chart, Group, Kind, Note, gauge::Gauge},
     skin::{Skin, Sprite},
     video::{Material, Vertex},
 };
@@ -39,9 +40,11 @@ pub struct Scene<'a> {
     reach: f64,
     base_bpm: f64,
     drop_rate: f64,
-    overflow_gauge: bool,
+    gauge: &'a Gauge,
     arc_sampling: ArcSampling,
     camera: Camera,
+    story_items: Vec<(usize, crate::storyboard::Pose)>,
+    controllers: [Option<crate::storyboard::Pose>; 4],
     sky_items: Vec<arcs::SkyItem>,
     tilt: f32,
     previous_ms: Option<f64>,
@@ -54,6 +57,7 @@ impl<'a> Scene<'a> {
         base_bpm: f64,
         speed: f64,
         preferences: &serde_json::Value,
+        gauge: &'a Gauge,
     ) -> Self {
         Self {
             vertices: Vec::with_capacity(10000),
@@ -62,9 +66,11 @@ impl<'a> Scene<'a> {
             reach: 100000. * base_bpm / (30. * speed * 60000.),
             base_bpm,
             drop_rate: 30. * speed,
-            overflow_gauge: preferences["HpBarChange"].as_i64().unwrap_or(1) == 1,
+            gauge,
             arc_sampling: ArcSampling::new(preferences),
             camera: Camera::new(aspect),
+            story_items: Vec::new(),
+            controllers: [None; 4],
             sky_items: Vec::with_capacity(128),
             tilt: 0.,
             previous_ms: None,
@@ -193,7 +199,17 @@ impl<'a> Scene<'a> {
 
     pub fn draw(&mut self, ch: &Chart, now: f64, progress: f64) {
         self.vertices.clear();
+        self.prepare_story(now);
         self.background();
+        if let Some((key, scale)) = self.skin.diamond {
+            let sprite = self.skin.get(key);
+            let size = (self.w / 2048.).max(HEIGHT / 1536.) * scale;
+            let w = (2048. * size).min(1536. * size * sprite.aspect);
+            let h = w / sprite.aspect;
+            self.rect((self.w - w) / 2., (HEIGHT - h) / 2., w, h, sprite, WHITE);
+        }
+        self.apply_controller(0, 0, [self.w / 2., HEIGHT / 2.]);
+        self.scripted_layer(0);
         let (alpha, darken) = ch.controls.display.at(now);
         self.background_effects(ch, now, darken);
         let first = self.vertices.len();
@@ -211,8 +227,10 @@ impl<'a> Scene<'a> {
         self.roll_playfield(first);
         // ComboCanvas sits at depth 90, behind the judge billboards at depth 12.
         let combo = ch.ticks.partition_point(|&t| f64::from(t) <= now);
+        self.scripted_layer(1);
         self.combo(combo);
         self.hits(ch, now);
         self.hud(ch, combo, now, progress);
+        self.scripted_layer(2);
     }
 }

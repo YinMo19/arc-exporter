@@ -3,13 +3,19 @@ use super::*;
 impl Scene<'_> {
     // The shutters have a shared point at 44% of the screen height.
     pub fn opening(&mut self, seconds: f64) {
+        let t = ((seconds - 4.35) / 0.55).clamp(0., 1.) as f32;
+        let close = (1. - seconds / 0.30).clamp(0., 1.) as f32;
+        let ease = t * t * (3. - 2. * t) + close * close;
+        let (h, y, offset, lx) = self.shutters(ease);
+        let left = self.skin.get("ShutterL");
+        self.opening_labels(h, y, offset, lx, left);
+    }
+
+    fn shutters(&mut self, ease: f32) -> (f32, f32, f32, f32) {
         let left = self.skin.get("ShutterL");
         let right = self.skin.get("ShutterR");
         let h = HEIGHT.max(self.w / 1.68);
         let y = (HEIGHT - h) / 2.;
-        let t = ((seconds - 4.35) / 0.55).clamp(0., 1.) as f32;
-        let close = (1. - seconds / 0.30).clamp(0., 1.) as f32;
-        let ease = t * t * (3. - 2. * t) + close * close;
         let seam = self.w / 2. + 0.598 * h;
         let offset = ease * (self.w + h) / 2.;
 
@@ -33,6 +39,10 @@ impl Scene<'_> {
         }
         self.rect(lx, y, h * left.aspect, h, left, WHITE);
         self.rect(rx, y, h * right.aspect, h, right, WHITE);
+        (h, y, offset, lx)
+    }
+
+    fn opening_labels(&mut self, h: f32, y: f32, offset: f32, lx: f32, left: Sprite) {
         let shade = self.skin.get("SongLoadShadow");
         self.rect(lx, y + 0.087 * h, h * left.aspect, h * 0.63, shade, WHITE);
 
@@ -96,5 +106,97 @@ impl Scene<'_> {
             title,
             WHITE,
         );
+    }
+    pub fn ending(&mut self, elapsed: f64, combo: usize, total: usize) {
+        if elapsed < 0. {
+            return;
+        }
+        let s = (self.w / 1920.).min(HEIGHT / 1080.);
+        if elapsed < 4.2 {
+            let banner = self.skin.get("clear_pure");
+            let w = 837. * s;
+            self.rect(
+                (self.w - w) / 2.,
+                HEIGHT * 0.44,
+                w,
+                w / banner.aspect,
+                banner,
+                tint(WHITE, (elapsed * 5.).min(1.) as f32),
+            );
+            if elapsed >= 2.95 {
+                self.shutters((1. - (elapsed - 2.95) / 0.4).clamp(0., 1.) as f32);
+            }
+            return;
+        }
+        self.vertices.clear();
+        self.background();
+        self.img(
+            "end_back_p",
+            0.,
+            HEIGHT * 0.25,
+            self.w,
+            HEIGHT * 0.53,
+            WHITE,
+        );
+        let mid = HEIGHT * 0.60;
+        self.img(
+            "end_mid_p",
+            self.w * 0.26 - mid / 2.,
+            HEIGHT / 2. - mid / 2.,
+            mid,
+            mid,
+            WHITE,
+        );
+        let cover = mid * 0.59;
+        self.img(
+            "cover",
+            self.w * 0.26 - cover / 2.,
+            HEIGHT / 2. - cover / 2.,
+            cover,
+            cover,
+            WHITE,
+        );
+        self.img(
+            "end_stripe_top_p",
+            0.,
+            HEIGHT * 0.24,
+            self.w,
+            18. * s,
+            WHITE,
+        );
+        self.img(
+            "end_stripe_bottom_p",
+            0.,
+            HEIGHT * 0.77,
+            self.w,
+            18. * s,
+            WHITE,
+        );
+        let title = self.skin.get("title");
+        let h = 54. * s;
+        self.rect(
+            self.w * 0.48,
+            HEIGHT * 0.32,
+            (h * title.aspect).min(self.w * 0.49),
+            h,
+            title,
+            WHITE,
+        );
+        let score = (10_000_000_u64 * combo as u64)
+            .checked_div(total as u64)
+            .unwrap_or(0) as usize
+            + combo;
+        self.score_text(score, [self.w * 0.48, HEIGHT * 0.56], s);
+        self.img(
+            "grade_ex+",
+            self.w * 0.50,
+            HEIGHT * 0.60,
+            160. * s,
+            78. * s,
+            WHITE,
+        );
+        if elapsed < 4.75 {
+            self.shutters(((elapsed - 4.2) / 0.55) as f32);
+        }
     }
 }

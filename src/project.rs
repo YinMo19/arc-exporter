@@ -128,7 +128,14 @@ impl Project {
         (name, rating)
     }
 
-    pub fn skin(&self, dir: Option<&Path>, hud_scale: f32) -> Result<Skin> {
+    pub fn skin(
+        &self,
+        dir: Option<&Path>,
+        hud_scale: f32,
+        story: crate::storyboard::Storyboard,
+        gauge: i64,
+        ending: bool,
+    ) -> Result<Skin> {
         let bg = self.meta["SkinBackground"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -148,7 +155,12 @@ impl Project {
 
         Skin::load(
             dir,
-            bg,
+            crate::skin::Selection {
+                story, gauge, ending,
+                custom_hits:self.chart.groups.iter().flat_map(|g|&g.notes).any(|n|matches!(&n.kind,chart::Kind::Arc(a) if a.fx.is_some() && !a.taps.is_empty())),
+                project: &self.meta,
+                background: bg,
+            },
             title,
             self.meta["Artist"].as_str().unwrap_or(""),
             self.difficulty_label(),
@@ -165,21 +177,24 @@ impl Project {
     }
 }
 
+pub fn one_data() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let root = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("Library/Application Support/org.yyyr.adeone"));
+    #[cfg(windows)]
+    let root = std::env::var_os("LOCALAPPDATA").and_then(|p| {
+        PathBuf::from(p)
+            .parent()
+            .map(|p| p.join(r"LocalLow\yyyr\Arcade-One"))
+    });
+    root
+}
 pub fn preferences() -> &'static Value {
     static PREFS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-
     PREFS.get_or_init(|| {
-        #[cfg(target_os = "macos")]
-        let path = std::env::var_os("HOME").map(|home| {
-            PathBuf::from(home)
-                .join("Library/Application Support/org.yyyr.adeone/Arcade_Data/Preferences.json")
-        });
-        #[cfg(windows)]
-        let path = std::env::var_os("USERPROFILE").map(|profile| {
-            PathBuf::from(profile)
-                .join(r"AppData\LocalLow\yyyr\Arcade-One\Arcade_Data\Preferences.json")
-        });
-        path.and_then(|p| json(&p).ok()).unwrap_or(Value::Null)
+        one_data()
+            .and_then(|r| json(&r.join("Arcade_Data/Preferences.json")).ok())
+            .unwrap_or(Value::Null)
     })
 }
 

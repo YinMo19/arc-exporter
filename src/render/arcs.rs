@@ -43,6 +43,7 @@ enum SkyMesh {
 
 #[derive(Clone, Copy)]
 pub(super) struct TapStyle {
+    pub sound_effect: bool,
     pub width: f64,
     pub color: Color,
 }
@@ -109,6 +110,7 @@ impl Scene<'_> {
     fn arc_taps(&mut self, n: &Note, a: &Arc, window: Window<'_>) {
         let at = |t| ArcPoint::new((a.point(n.phase(t)), window.depth(t)));
         let style = TapStyle {
+            sound_effect: a.fx.is_some(),
             width: a.tap_width.unwrap_or(1.),
             color: if a.designant && a.fx.is_none() {
                 [255, 51, 102, 255]

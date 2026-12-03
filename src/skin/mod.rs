@@ -1,4 +1,8 @@
 mod score;
+mod selection;
+mod storyboard;
+mod text;
+pub(crate) use selection::Selection;
 
 use crate::assets;
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
@@ -14,9 +18,14 @@ pub struct Sprite {
 }
 
 pub struct Skin {
+    pub story: crate::storyboard::Storyboard,
+    pub story_sprites: Vec<storyboard::Item>,
     pub pixels: RgbaImage,
     pub track: RgbaImage,
     pub level_eleven: bool,
+    pub diamond: Option<(&'static str, f32)>,
+    pub combo_color: [u8; 4],
+    pub side: Option<&'static str>,
     pub connection_color: [u8; 4],
     pub sprites: HashMap<String, Sprite>,
     pub score: [score::GlyphMetrics; 10],
@@ -28,7 +37,7 @@ fn label(font: &FontArc, fallback: &FontArc, text: &str, px: f32) -> RgbaImage {
     let mut previous = None;
     let mut glyphs = Vec::new();
 
-    for ch in text.chars().take(180) {
+    for ch in text.chars().take(4096) {
         let missing = font.glyph_id(ch).0 == 0;
         let face = if missing { fallback } else { font };
         let scaled = face.as_scaled(px);
@@ -89,10 +98,20 @@ const TEXTURES: &[&str] = &[
     "track_lane_divider",
     "hit_pure",
     "tap_l",
+    "sfx_l_note",
+    "sfx_l_core",
+    "note_sfx",
+    "clear_pure",
+    "grade_ex+",
+    "end_back_p",
+    "end_mid_p",
+    "end_stripe_top_p",
+    "end_stripe_bottom_p",
     "SongSelectRandom",
     "SongJacketLight",
     "Pause",
     "Info",
+    "Info2",
     "auto",
     "hp_base",
     "hp_grid",
@@ -103,6 +122,13 @@ const TEXTURES: &[&str] = &[
     "hp_bar_overflow_clear",
     "hp_glow",
     "hp_bar_hard",
+    "hp_bar_chuni",
+    "hp_bar_chuni_clear",
+    "hp_bar_easy",
+    "hp_bar_easy_clear",
+    "hp_bar_grade",
+    "hp_bar_tempest_up",
+    "hp_bar_tempest_down",
     "hp_top_red",
     "note_light",
     "ArcTapShadow",
@@ -125,19 +151,12 @@ const TEXTURES: &[&str] = &[
     "LaneHit",
 ];
 
-fn load_texture(dir: Option<&Path>, bg: &str, key: &str) -> Result<(String, RgbaImage)> {
-    let filename = match (key, bg == "base_conflict") {
-        ("base_light", _) => bg,
-        ("track_extralane_light", true) => "track_extralane_dark",
-        ("track", true) => "track_dark",
-        ("TapNote", true) => "TapNoteDark",
-        ("HoldNote", true) => "HoldNoteDark",
-        ("HoldNoteHighlight", true) => "HoldNoteDarkHighlight",
-        ("tap_l", true) => "tap_d",
-        ("note_light", true) => "note_conflict",
-        ("SongJacketLight", true) => "SongJacketDark",
-        _ => key,
-    };
+fn load_texture(
+    dir: Option<&Path>,
+    selection: &Selection,
+    key: &str,
+) -> Result<(String, RgbaImage)> {
+    let filename = selection.texture(key);
     let custom = dir
         .map(|d| d.join(format!("{filename}.png")))
         .filter(|p| p.is_file());
@@ -168,6 +187,7 @@ fn labels(
         ("title", title, &regular),
         ("artist", artist, &semibold),
         ("rating", rating, &semibold),
+        ("apostrophe", "'", &regular),
         ("music_label", "音乐", &regular),
     ] {
         let mut bitmap = label(face, &fallback, text, 92.);
@@ -204,6 +224,11 @@ fn labels(
         images.push((name.into(), bitmap));
     }
 
+    for name in [
+        "EX+", "[0]", "[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]", "[10]",
+    ] {
+        images.push((name.to_owned(), label(&gauge, &fallback, name, 100.)));
+    }
     for (prefix, font) in [("combo", combo), ("hp", gauge)] {
         for digit in 0..10 {
             let text = digit.to_string();
@@ -219,7 +244,7 @@ fn labels(
 impl Skin {
     pub fn load(
         dir: Option<&Path>,
-        bg: &str,
+        selection: Selection,
         title: &str,
         artist: &str,
         (class, rating): (&str, &str),
@@ -233,10 +258,17 @@ impl Skin {
 
         let textures = TEXTURES
             .par_iter()
-            .map(|&key| load_texture(dir, bg, key))
+            .filter(|key| selection.uses(key))
+            .map(|&key| load_texture(dir, &selection, key))
             .collect::<Result<Vec<_>>>()?;
         images.extend(textures);
 
+        if let Some((key, _)) = selection.diamond() {
+            images.push(load_texture(dir, &selection, key)?);
+        }
+        if let Some(key) = selection.side() {
+            images.push(load_texture(dir, &selection, key)?);
+        }
         if let Some(path) = cover {
             images.push((
                 "cover".into(),
@@ -245,23 +277,34 @@ impl Skin {
         }
 
         images.extend(labels(title, artist, rating, hud_scale)?);
-        let (_, track) = load_texture(dir, bg, "track")?;
+        let (_, track) = load_texture(dir, &selection, "track")?;
         // ArcSkinManager stores distinct connection tints for light and conflict tracks.
-        let connection_color = if bg == "base_conflict" {
+        let connection_color = if selection.texture("tap_l") == "tap_d" {
             [170, 84, 160, 204]
         } else {
             [120, 200, 220, 204]
         };
         let score = score::ScoreAtlas::bake(hud_scale)?;
         images.extend(score.images);
+        let sizes = storyboard::bake(&selection.story.assets, &mut images)?;
         let (pixels, sprites) = Self::pack(images)?;
+        let story_sprites = sizes
+            .into_iter()
+            .enumerate()
+            .map(|(i, size)| size.map(|s| (sprites[&format!("scene:{i}")], s)))
+            .collect();
         let mut skin = Self {
             pixels,
             sprites,
             track,
+            diamond: selection.diamond(),
+            combo_color: selection.combo(),
+            side: selection.side(),
             level_eleven: rating.contains("11"),
             connection_color,
             score: score.metrics,
+            story_sprites,
+            story: selection.story,
         };
         let badge = match class {
             "Past" => "DiffPast",

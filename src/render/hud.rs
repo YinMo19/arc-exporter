@@ -62,7 +62,9 @@ impl Scene<'_> {
                 &COMBO,
                 [self.w / 2., HEIGHT / 2. + 60. * combo_scale],
                 [128. * combo_scale, 58.5 * combo_scale],
-                [120, 60, 120, 191],
+                self.controllers[2]
+                    .and_then(|p| p.combo_color)
+                    .unwrap_or(self.skin.combo_color),
             );
         }
     }
@@ -71,7 +73,10 @@ impl Scene<'_> {
         let total = chart.ticks.len().max(1) as f64;
         let scale = (self.w / 1920.).min(HEIGHT / 1080.);
         let score = displayed_score(&chart.ticks[..combo], total, now);
-        self.info(score, progress.clamp(0., 1.) as f32, scale);
+        let first = self.vertices.len();
+        self.info(score, combo, progress.clamp(0., 1.) as f32, scale);
+        self.apply_controller(2, first, [self.w, 0.]);
+        let first = self.vertices.len();
         self.img(
             "Pause",
             -105. * scale,
@@ -80,18 +85,32 @@ impl Scene<'_> {
             154.7 * scale,
             WHITE,
         );
-        self.gauge(combo, chart.ticks.len(), scale);
+        self.apply_controller(1, first, [0., 0.]);
+        let first = self.vertices.len();
+        self.gauge(combo, now, scale);
+        self.apply_controller(3, first, [0., 0.]);
     }
 
     // Positions are relative to One's 616 × 314 score panel.
-    fn info(&mut self, score: usize, progress: f32, s: f32) {
+    fn info(&mut self, score: usize, combo: usize, progress: f32, s: f32) {
         let x = self.w - (616. - 43.) * s;
         let y = 30. * s;
 
         let icon = |scene: &mut Self, key, left, top, width, height| {
             scene.img(key, x + left * s, y + top * s, width * s, height * s, WHITE);
         };
-        icon(self, "Info", 0., 0., 616., 314.);
+        icon(
+            self,
+            if self.gauge.lagrange() {
+                "Info2"
+            } else {
+                "Info"
+            },
+            0.,
+            0.,
+            616.,
+            314.,
+        );
         icon(self, "cover", 97., 171., 132., 132.);
         icon(self, "badge", 347., 134.5, 226., 49.);
         icon(self, "dot_fr", 250., 299., 17., 17.);
@@ -117,7 +136,22 @@ impl Scene<'_> {
         );
         icon(self, "ProgressGlow", 560. * progress - 2., 125., 22., 20.);
 
-        self.score_text(score, [x + 123.9 * s, y + 111.4 * s], s);
+        if self.gauge.lagrange() {
+            let h = 66. * s;
+            let advance = 39. * s;
+            let mut left = x + 148. * s;
+            for (i, digit) in format!("{combo:06}").bytes().enumerate() {
+                if i == 3 {
+                    self.img("apostrophe", left, y + 35. * s, 13. * s, 37. * s, WHITE);
+                    left += 15. * s;
+                }
+                let spr = self.skin.get(SCORE[(digit - b'0') as usize]);
+                self.rect(left, y + 37. * s, advance, h, spr, WHITE);
+                left += advance;
+            }
+        } else {
+            self.score_text(score, [x + 123.9 * s, y + 111.4 * s], s);
+        }
 
         for (name, left, top, height, max_width) in [
             ("hud_title", 246., 193., 44., 304.),
@@ -130,7 +164,7 @@ impl Scene<'_> {
         }
     }
 
-    fn score_text(&mut self, score: usize, [mut x, y]: Pt, scale: f32) {
+    pub(super) fn score_text(&mut self, score: usize, [mut x, y]: Pt, scale: f32) {
         for place in [10_000_000, 1_000_000, 100_000, 10_000, 1_000, 100, 10, 1] {
             let digit = score / place % 10;
             let glyph = self.skin.score[digit];

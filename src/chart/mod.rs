@@ -1,4 +1,5 @@
 mod camera;
+pub(crate) mod gauge;
 mod index;
 pub use camera::CameraPose;
 mod parse;
@@ -115,6 +116,12 @@ pub struct Group {
 }
 
 impl Group {
+    pub(crate) fn hide_at(&mut self, t: i32, hide: bool) {
+        self.visibility.push((t, !hide));
+    }
+    pub(crate) fn sort_visibility(&mut self) {
+        self.visibility.sort_by_key(|v| v.0);
+    }
     pub fn tap_position(&self, [x, y]: [f64; 2], z: f64) -> ([f64; 2], f64) {
         let Some([dx, dy, dz]) = self.tap_direction else {
             return ([x, y], z);
@@ -198,6 +205,7 @@ pub struct Hit {
     pub xy: [f64; 2],
     pub sky: bool,
     pub sustained: bool,
+    pub custom_effect: bool,
 }
 
 pub struct Chart {

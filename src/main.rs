@@ -10,6 +10,7 @@ mod progress;
 mod project;
 mod render;
 mod skin;
+mod storyboard;
 mod video;
 
 use anyhow::Result;

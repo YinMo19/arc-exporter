@@ -135,21 +135,27 @@ impl Scene<'_> {
         }
     }
 
-    fn animated_hit(&mut self, p: Spot, size: f32, phase: f32) {
-        let atlas = self.skin.get("note_light");
+    fn animated_hit(&mut self, p: Spot, size: f32, phase: f32, custom: bool) {
+        let (key, cols, rows) = if custom {
+            ("note_sfx", 6, 5)
+        } else {
+            ("note_light", 4, 4)
+        };
+        let atlas = self.skin.get(key);
         let [u, v, end_u, end_v] = atlas.uv;
-        let width = (end_u - u) / 4.;
-        let height = (end_v - v) / 4.;
+        let width = (end_u - u) / cols as f32;
+        let height = (end_v - v) / rows as f32;
         let at = |tile: u32| {
             [
-                u + (tile % 4) as f32 * width,
-                v + (tile / 4) as f32 * height,
+                u + (tile % cols) as f32 * width,
+                v + (tile / cols) as f32 * height,
             ]
         };
-        let frame = (phase * 16.).clamp(0., 15.);
+        let last = cols * rows - 1;
+        let frame = (phase * (last + 1) as f32).clamp(0., last as f32);
         let index = frame.floor() as u32;
         let [left, top] = at(index);
-        let [next_u, next_v] = at((index + 1).min(15));
+        let [next_u, next_v] = at((index + 1).min(last));
         let tile = Sprite {
             uv: [left, top, left + width, top + height],
             aspect: 1.,
@@ -265,7 +271,7 @@ impl Scene<'_> {
         }
         let p = Spot { p: roll(p.p), ..p };
         if !sustained && age < TAP_LIFE {
-            self.animated_hit(p, self.w * 0.35, tap_phase);
+            self.animated_hit(p, self.w * 0.35, tap_phase, hit.custom_effect);
         }
 
         self.pure(p, age, sustained);

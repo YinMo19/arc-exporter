@@ -26,7 +26,7 @@ fn read_cue(data: &Path, player: &[u8], clip: &Clip) -> Result<Vec<(i16, i16)>> 
     VorbisBank::parse(&bytes)?.decode(player, clip.rate.try_into()?, clip.channels.try_into()?)
 }
 
-fn mix_cue(pcm: &[(i16, i16)], rate: u32, dest: &mut [(f32, f32)]) -> Result<()> {
+fn resample(pcm: &[(i16, i16)], rate: u32) -> Result<Vec<(f32, f32)>> {
     let mut input = frame::Audio::new(Sample::I16(Type::Packed), pcm.len(), ChannelLayout::STEREO);
     input.set_rate(rate);
     input.set_pts(Some(0));
@@ -41,17 +41,12 @@ fn mix_cue(pcm: &[(i16, i16)], rate: u32, dest: &mut [(f32, f32)]) -> Result<()>
     filter.push(&input)?;
     filter.finish()?;
 
-    let mut offset = 0;
+    let mut samples = Vec::new();
     filter.drain(|frame| {
-        let block = frame.plane::<(f32, f32)>(0);
-        let count = block.len().min(dest.len() - offset);
-        for ((left, right), (l, r)) in dest[offset..].iter_mut().zip(block) {
-            *left += l;
-            *right += r;
-        }
-        offset += count;
+        samples.extend_from_slice(frame.plane::<(f32, f32)>(0));
         Ok(())
-    })
+    })?;
+    Ok(samples)
 }
 
 pub(super) fn import(
@@ -74,14 +69,38 @@ pub(super) fn import(
     }
 
     let player = fs::read(player).with_context(|| format!("reading {}", player.display()))?;
+    let cue = |name: &str| -> Result<_> {
+        let clip = cues
+            .get(name)
+            .with_context(|| format!("missing sound {name}"))?;
+        let pcm = read_cue(data, &player, clip).with_context(|| format!("decoding {name}"))?;
+        resample(&pcm, clip.rate.try_into()?)
+    };
+
+    for name in [
+        "hp_clear",
+        "char_activate",
+        "track_pure",
+        "shutter_close",
+        "grade_appear",
+        "res_full",
+        "res_loop",
+    ] {
+        let bytes: Vec<_> = cue(name)?
+            .into_iter()
+            .flat_map(|(l, r)| [l, r])
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        fs::write(dest.join(format!("{name}.f32le")), bytes)?;
+    }
+
     // One opens its shutter four seconds into the 5.8-second confirmation sequence.
     let mut mix = vec![(0.0f32, 0.0f32); 278_400];
     for (name, start) in [("song_confirm", 0), ("shutter_open", 4 * 48_000)] {
-        let clip = cues
-            .get(name)
-            .with_context(|| format!("missing opening sound {name}"))?;
-        let pcm = read_cue(data, &player, clip).with_context(|| format!("decoding {name}"))?;
-        mix_cue(&pcm, clip.rate.try_into()?, &mut mix[start..])?;
+        for (dst, (l, r)) in mix[start..].iter_mut().zip(cue(name)?) {
+            dst.0 += l;
+            dst.1 += r;
+        }
     }
 
     let bytes: Vec<_> = mix

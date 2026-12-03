@@ -21,6 +21,10 @@ def notice_files(crate, root):
         path for path in root.iterdir()
         if path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))
     }
+    if crate["name"] == "rquickjs-sys":
+        files.add(root / "quickjs/LICENSE")
+    if crate["name"] == "lua-src":
+        files.update(root.glob("lua-5.2*/lua.h"))
     if crate["license_file"]:
         files.add(root / crate["license_file"])
     for path in sorted(files):
@@ -41,6 +45,10 @@ def main(destination):
         index.append(f"{name}: {crate['license'] or crate['license_file']}")
         for path in notice_files(crate, root):
             text = path.read_bytes()
+            if path.name == "lua.h":
+                text = text[text.rindex(b"* Copyright (C)"):].split(b"***", 1)[0]
+                text = b"\n".join(line.removeprefix(b"* ") for line in text.splitlines())
+            text = b"\n".join(line.rstrip() for line in text.splitlines()).rstrip() + b"\n"
             notices.setdefault(text, []).append(f"{name} ({path.relative_to(root)})")
 
     with destination.open("wb") as out:

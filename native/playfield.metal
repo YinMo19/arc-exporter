@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-enum Material : uint { Sprite, Runway, TapJudge, HoldJudge };
+enum Material : uint { Sprite, Runway, TapJudge, HoldJudge, Additive };
 
 struct Vertex {
     packed_float2 position;
@@ -69,6 +69,7 @@ fragment half4 playfieldFragment(Varyings input [[stage_in]],
     pixel *= input.color;
     pixel.rgb *= pixel.a;
 
+    if (input.material == Additive) pixel.a = 0;
     return pixel;
 }
 

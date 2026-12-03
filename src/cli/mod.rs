@@ -104,7 +104,7 @@ pub(crate) struct Args {
 
     /// Save the frame at this song time, e.g. 47.5, 47500ms or 1:12.500
     #[arg(long, value_name = "TIME", value_parser = time::parse,
-        conflicts_with_all = ["start", "duration", "gameplay_only", "encoder", "bitrate", "max_mb", "hitsounds", "sfx_volume", "one_app", "transfer"])]
+        conflicts_with_all = ["start", "duration", "gameplay_only", "encoder", "bitrate", "max_mb", "hitsounds", "sfx_volume", "one_app", "transfer","music_volume","gauge_volume","hit_volume","result_seconds"])]
     pub frame: Option<Duration>,
 
     /// Clip start on the song timeline, in seconds
@@ -115,9 +115,33 @@ pub(crate) struct Args {
     #[arg(long)]
     pub duration: Option<f64>,
 
-    /// Export the song timeline without the opening and ending hold
+    /// Export the song timeline without the opening and result presentation
     #[arg(long)]
     pub gameplay_only: bool,
+
+    /// Arcade-One gauge ID (0 hidden, 1 overflow, 2 normal, through 13 Lagrange)
+    #[arg(long,value_parser=clap::value_parser!(i64).range(0..=13))]
+    pub gauge: Option<i64>,
+
+    /// Seconds to show the result after the closing shutters on full exports
+    #[arg(long, default_value_t = 6.)]
+    pub result_seconds: f64,
+
+    /// Use the Chart, Effect and HpBar volumes saved by Arcade-One
+    #[arg(long,conflicts_with_all=["music_volume","sfx_volume","hit_volume","gauge_volume","frame"])]
+    pub one_mix: bool,
+
+    /// Music gain on both audio tracks
+    #[arg(long, default_value_t = 1.)]
+    pub music_volume: f32,
+
+    /// Gauge cue gain (defaults to --sfx-volume)
+    #[arg(long)]
+    pub gauge_volume: Option<f32>,
+
+    /// Hit sound gain (defaults to --sfx-volume)
+    #[arg(long)]
+    pub hit_volume: Option<f32>,
 
     /// Note speed (defaults to the local One preference, otherwise 5.4)
     #[arg(long)]
@@ -127,7 +151,7 @@ pub(crate) struct Args {
     #[arg(long)]
     pub hitsounds: bool,
 
-    /// Opening and hit-sound gain (0 exports music alone)
+    /// Opening, gauge and hit-sound gain (0 exports music alone)
     #[arg(long, default_value_t = 0.65)]
     pub sfx_volume: f32,
 
@@ -203,6 +227,20 @@ impl Args {
             (0.0..=5.).contains(&self.sfx_volume),
             "--sfx-volume must be between 0 and 5"
         );
+        ensure!(
+            self.result_seconds.is_finite() && self.result_seconds >= 0.,
+            "--result-seconds must be finite and non-negative"
+        );
+        for (name, value) in [
+            ("music", Some(self.music_volume)),
+            ("gauge", self.gauge_volume),
+            ("hit", self.hit_volume),
+        ] {
+            ensure!(
+                value.is_none_or(|v| (0.0..=5.).contains(&v)),
+                "--{name}-volume must be between 0 and 5"
+            );
+        }
         Ok(())
     }
 }

@@ -1,6 +1,7 @@
 //! Preserve the song as an independent MP4 audio track, including its native sample clock.
 use super::{
     Mix, Track,
+    cues::{Cue, NativeCue},
     decode::Decoder,
     encode::{STEREO_INPUT, receive_packets, stereo_frame},
     filter::AudioFilter,
@@ -17,10 +18,16 @@ fn timeline(
     total: i64,
     packet_size: u32,
     opening: bool,
+    music_gain: f32,
 ) -> Result<AudioFilter> {
     let (start, end) = (range.start, range.end);
     let rate = source.rate();
     let body = format!("atrim=start_sample={start}:end_sample={end},asettb=1/{rate},asetpts=N");
+    let body = if music_gain == 1. {
+        body
+    } else {
+        format!("{body},volume={music_gain}:precision=double")
+    };
     let tail = format!(
         "apad=whole_len={total},aformat=sample_fmts=s32p,asetnsamples=n={}:p=0,asettb=1/{rate},asetpts=N",
         packet_size
@@ -45,7 +52,7 @@ fn timeline(
     }
 }
 
-pub(super) fn encode(mix: &Mix<'_>) -> Result<Track> {
+pub(super) fn encode(mix: &Mix<'_>, cues: &[Cue]) -> Result<Track> {
     let mut source = Decoder::open(mix.music)?;
     let rate = source.rate();
     let samples = |s: f64| (s * f64::from(rate)).round() as i64;
@@ -72,9 +79,18 @@ pub(super) fn encode(mix: &Mix<'_>) -> Result<Track> {
         total,
         encoder.frame_size(),
         opening,
+        mix.music_gain,
     )?;
+    let cues = cues
+        .iter()
+        .map(|cue| NativeCue::new(cue, rate, source.layout(), lead))
+        .collect::<Result<Vec<_>>>()?;
+
     let mut packets = Vec::new();
-    let mut write = |f: frame::Audio| {
+    let mut write = |mut f: frame::Audio| {
+        for cue in &cues {
+            cue.apply(&mut f)?;
+        }
         encoder.send_frame(&f)?;
         receive_packets(&mut encoder, &mut packets)
     };

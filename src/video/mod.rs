@@ -21,6 +21,7 @@ pub enum Material {
     Runway,
     TapJudge,
     HoldJudge,
+    Additive,
 }
 
 #[repr(C)]
