@@ -10,9 +10,9 @@ YinMo19, Codex
 What it is
 ---
 
-This is a Rust implementation of Arcaea's aff renderer that aims to achieve the best performance **on macOS**.
+This is a Rust implementation of Arcaea's aff renderer that aims to achieve the best performance.
 
-We use native Objective-C and Metal to render the texture and Rust's `rayon` crate to parallelise the work. On a MacBook with an M4 Pro chip, we have nearly 400 fps for rendering videos at a resolution of `2248 * 1708`.
+We use native Objective-C and Metal on macOS and d3d11 on Windows to render the texture and Rust's `rayon` crate to parallelise the work. On a MacBook with an M4 Pro chip, we have nearly 400 fps for rendering videos at a resolution of `2248 * 1708`.
 
 Installation
 ---
