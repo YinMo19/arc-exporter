@@ -49,7 +49,6 @@ pub(super) const TEXTURES: &[&str] = &[
     "sfx_d_note",
     "sfx_l_note",
     "clear_pure",
-    "grade_ex+",
     "end_back_p",
     "end_mid_p",
     "end_stripe_top_p",
@@ -331,6 +330,16 @@ pub(super) fn extract(data: &Path, pack: &Path) -> Result<HashMap<String, Clip>>
                         write_texture(texture, &bundle, &mut streams, &skin)?;
                     }
                 }
+                ClassId::AnimationClip if entry.path == "sharedassets0.assets" => {
+                    let clip: serde_json::Value = file.read(obj, &types, &mut reader)?;
+                    if clip["m_Name"] == "pmanim" {
+                        let animation = super::animation::pure_memory(&clip)?;
+                        fs::write(
+                            skin.join("pure_memory.json"),
+                            serde_json::to_vec(&animation)?,
+                        )?;
+                    }
+                }
                 ClassId::Font => {
                     let font: Font = file.read(obj, &types, &mut reader)?;
                     if font.bytes.is_empty() || !FONTS.iter().any(|(name, _)| *name == font.name) {
@@ -354,13 +363,10 @@ pub(super) fn extract(data: &Path, pack: &Path) -> Result<HashMap<String, Clip>>
                         clip.name.as_str(),
                         "song_confirm"
                             | "shutter_open"
+                            | "shutter_close"
                             | "hp_clear"
                             | "char_activate"
                             | "track_pure"
-                            | "shutter_close"
-                            | "grade_appear"
-                            | "res_full"
-                            | "res_loop"
                     ) {
                         cues.entry(clip.name.clone()).or_insert(clip);
                     }
@@ -372,6 +378,10 @@ pub(super) fn extract(data: &Path, pack: &Path) -> Result<HashMap<String, Clip>>
     ensure!(
         missing.is_empty(),
         "missing Arcade-One textures: {missing:?}"
+    );
+    ensure!(
+        skin.join("pure_memory.json").is_file(),
+        "missing pmanim in the Arcade-One bundle"
     );
     for &(name, ext) in FONTS {
         let bytes = fonts

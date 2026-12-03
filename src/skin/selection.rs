@@ -81,7 +81,6 @@ impl Selection<'_> {
         match key {
             "sfx_l_note" | "sfx_l_core" | "note_sfx" => self.custom_hits,
             "clear_pure"
-            | "grade_ex+"
             | "end_back_p"
             | "end_mid_p"
             | "end_stripe_top_p"

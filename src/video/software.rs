@@ -102,12 +102,20 @@ impl SoftwareEncoder {
                     ("x265-params", "log-level=error:repeat-headers=0"),
                 ],
             )?,
-            Encoder::Av1 => Self::open_named(
-                "libsvtav1",
-                settings,
-                0,
-                &[("preset", "9"), ("svtav1-params", "tune=0")],
-            )?,
+            Encoder::Av1 => {
+                // Use the available video budget even when the chart has long quiet passages.
+                let params = if settings.size_limited {
+                    "tune=0:undershoot-pct=0:overshoot-pct=10"
+                } else {
+                    "tune=0"
+                };
+                Self::open_named(
+                    "libsvtav1",
+                    settings,
+                    0,
+                    &[("preset", "9"), ("svtav1-params", params)],
+                )?
+            }
             Encoder::X264 => Self::open_named(
                 "libx264",
                 settings,

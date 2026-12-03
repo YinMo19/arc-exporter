@@ -20,7 +20,7 @@ From the installation directory, run `.\arc-exporter.exe import --app "C:\path\t
 
 The built-in Rust importer reads the local Unity bundle and sound banks offline. On macOS it writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
 
-By default, each export gets the next available filename in the song directory, starting with `Rendering/arc-exp-v1.mp4`, then `arc-exp-v2.mp4`. The terminal shows the number of frames completed, the rendering speed and the estimated time remaining. When you specify an output with `-o`, add `--force` to replace an existing file once the new MP4 has finished muxing. A full export starts the music at 8 seconds. After the song, the clear fanfare plays, the shutters close, and the result screen opens at 4.2 seconds. The result stays on screen for 6 seconds by default. Use `--result-seconds 0` to end at the transition, or `--gameplay-only` to export just the song.
+By default, each export gets the next available filename in the song directory, starting with `Rendering/arc-exp-v1.mp4`, then `arc-exp-v2.mp4`. The terminal shows the number of frames completed, the rendering speed and the estimated time remaining. When you specify an output with `-o`, add `--force` to replace an existing file once the new MP4 has finished muxing. A full export starts the music at 8 seconds. By default the movie ends with the song. Add `--perfect` to play the 3.167-second Pure Memory animation and fanfare. The closing sound starts as the shutters slide together over 0.65 seconds. The movie ends on their first fully closed frame. The option also works with a clip that reaches the end of the song. For this effect, refresh an older asset pack with `arc-exporter import`. Use `--gameplay-only` to skip the opening. You can combine it with `--perfect` to include just the song and its clear animation.
 
 ```sh
 arc-exporter . --hitsounds
@@ -40,7 +40,9 @@ arc-exporter 2.aff --frame 1:12.500 -o frame.png
 
 `--frame` also accepts whole milliseconds, for example `47043ms`.
 
-In a full export, the default audio track plays the opening cue, followed by the original song at 8 seconds. Both tracks include the selected gauge’s threshold cues. Overflow plays a clear cue at 70 and a skill activation cue at 100. One checks the gauge on each frame, so jumping past the one-point trigger window skips the sound. The hidden gauge can still play the clear cue. Hard, Grade and Tempest have neither sound. Rerun `arc-exporter import` to add them to an older asset pack. Gameplay hit sounds are on the mixed track, where the last hit can ring out over the ending. With `--hitsounds`, the 48 kHz stereo AAC mix becomes the first audio track and plays by default. The separate music track uses 24-bit Apple Lossless (ALAC) and preserves the source sample rate and channel count. You can switch tracks in the player with either default. Use `--sfx-volume 0` to export the original music alone.
+Full-length exports play the opening cue, followed by the song at 8 seconds. All audio tracks include the selected gauge’s threshold cues. Overflow plays a clear cue at 70 and a skill activation cue at 100. One checks the gauge on each frame, so jumping past the one-point trigger window skips the sound. The hidden gauge can still play the clear cue. Hard, Grade and Tempest have neither sound. Rerun `arc-exporter import` to add them to an older asset pack. With `--max-mb`, the MP4 contains one 48 kHz stereo AAC track. Add `--hitsounds` to mix in note hits. The target audio bitrate uses about 5% of the file budget, within 96–192 kbps. At 192 kbps, three minutes of audio take about 4.3 MB. The encoder measures the actual audio before assigning the remaining space to video and MP4 metadata.
+
+Exports without a size limit include 24-bit Apple Lossless (ALAC) music at its native sample rate and channel count, plus a 256 kbps AAC mix when hit sounds are enabled by the volume settings. `--hitsounds` makes the mixed track play by default. The final hit can ring out over the ending. Use `--sfx-volume 0` to export the original music alone.
 
 For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-only` for a full export that matches the length of the song.
 
@@ -48,12 +50,12 @@ For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-onl
 | --- | --- |
 | `--difficulty 2` | Select the difficulty when the input is a directory. The default is the last difficulty edited in One, falling back to 2. |
 | `--speed 5.4` | Override One's note scroll speed. |
-| `--hitsounds` | Make the mix of music and hit sounds the first and default audio track. |
-| `--sfx-volume 0.65` | Set the shared gain for opening, result, gauge and hit sounds. |
+| `--perfect` | Append Pure Memory, followed by the closing shutters and their sound. Off by default. |
+| `--hitsounds` | Include note hits in the portable AAC track, or select the mixed track by default in a full-quality export. |
+| `--sfx-volume 0.65` | Set the shared gain for opening, Pure Memory, gauge and hit sounds. |
 | `--one-mix` | Read the music, effect and gauge gains saved in One. |
 | `--music-volume`, `--gauge-volume`, `--hit-volume` | Set individual gains. Music defaults to 1.0. The other two inherit the shared effect gain. |
 | `--gauge 0..13` | Select a gauge for this export. By default the exporter uses One’s preference. |
-| `--result-seconds 6` | Set the length of the result screen on full exports. |
 | `--width`, `--height` | Set output dimensions in pixels. If you supply one dimension, the other comes from One's original preset. |
 | `--transfer bt709` | Convert the rendered sRGB image to the BT.709 transfer curve and tag the video accordingly. The default, `srgb`, matches One. |
 | `--fps` | Set the number of frames rendered per second. Defaults to 120. |

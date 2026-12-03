@@ -164,7 +164,7 @@ impl Scene<'_> {
         }
     }
 
-    pub(super) fn score_text(&mut self, score: usize, [mut x, y]: Pt, scale: f32) {
+    fn score_text(&mut self, score: usize, [mut x, y]: Pt, scale: f32) {
         for place in [10_000_000, 1_000_000, 100_000, 10_000, 1_000, 100, 10, 1] {
             let digit = score / place % 10;
             let glyph = self.skin.score[digit];

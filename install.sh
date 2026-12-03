@@ -73,7 +73,7 @@ install_exporter() (
     assets=${ARC_EXPORTER_ASSETS:-"$HOME/Library/Application Support/arc-exporter/assets"}
     app=${ARC_EXPORTER_ONE_APP:-/Applications/Arcade-One.app}
     if [ -f "$assets/.arc-exporter-pack-v1" ] && [ -f "$assets/audio/hp_clear.f32le" ] &&
-       [ -f "$assets/audio/res_loop.f32le" ]; then
+       [ -f "$assets/skin/pure_memory.json" ] && [ -f "$assets/audio/shutter_close.f32le" ]; then
         printf 'Using imported assets at %s\n' "$assets"
     elif [ -d "$app" ]; then
         "$bin_dir/arc-exporter" import --app "$app" --output "$assets"

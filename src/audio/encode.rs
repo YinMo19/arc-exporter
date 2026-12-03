@@ -37,12 +37,12 @@ pub(super) struct Aac {
 }
 
 impl Aac {
-    pub fn new(limit: bool) -> Result<Self> {
+    pub fn new(bitrate: usize, limit: bool) -> Result<Self> {
         let aac = encoder::find(codec::Id::AAC).context("AAC encoder missing")?;
         let mut codec = codec::Context::new_with_codec(aac).encoder().audio()?;
 
         codec.set_time_base((1, RATE));
-        codec.set_bit_rate(256000);
+        codec.set_bit_rate(bitrate);
         codec.set_rate(RATE);
         codec.set_channel_layout(ChannelLayout::STEREO);
         codec.set_format(av::format::Sample::F32(Type::Planar));
@@ -87,14 +87,14 @@ impl Aac {
         })
     }
 
-    pub fn finish(mut self) -> Result<Track> {
+    pub fn finish(mut self, name: &'static str) -> Result<Track> {
         self.filter.finish()?;
         self.drain_frames()?;
 
         self.encoder.send_eof()?;
         receive_packets(&mut self.encoder, &mut self.packets)?;
         Ok(Track {
-            name: "Music + hit sounds",
+            name,
             params: codec::Parameters::from(&self.encoder),
             time_base: self.encoder.time_base(),
             packets: self.packets,

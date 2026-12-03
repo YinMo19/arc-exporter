@@ -77,15 +77,7 @@ pub(super) fn import(
         resample(&pcm, clip.rate.try_into()?)
     };
 
-    for name in [
-        "hp_clear",
-        "char_activate",
-        "track_pure",
-        "shutter_close",
-        "grade_appear",
-        "res_full",
-        "res_loop",
-    ] {
+    for name in ["hp_clear", "char_activate", "track_pure", "shutter_close"] {
         let bytes: Vec<_> = cue(name)?
             .into_iter()
             .flat_map(|(l, r)| [l, r])

@@ -1,3 +1,4 @@
+pub(crate) mod pure_memory;
 mod score;
 mod selection;
 mod storyboard;
@@ -102,7 +103,6 @@ const TEXTURES: &[&str] = &[
     "sfx_l_core",
     "note_sfx",
     "clear_pure",
-    "grade_ex+",
     "end_back_p",
     "end_mid_p",
     "end_stripe_top_p",
@@ -160,14 +160,17 @@ fn load_texture(
     let custom = dir
         .map(|d| d.join(format!("{filename}.png")))
         .filter(|p| p.is_file());
-    let bitmap = if let Some(path) = custom {
-        image::open(&path).with_context(|| format!("reading skin texture {}", path.display()))?
-    } else {
-        let bytes = assets::read("skin", &format!("{filename}.png"))?;
-        image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)?
-    };
+    if let Some(path) = custom {
+        let bitmap = image::open(&path)
+            .with_context(|| format!("reading skin texture {}", path.display()))?;
+        return Ok((key.to_owned(), bitmap.into_rgba8()));
+    }
 
-    Ok((key.to_owned(), bitmap.into_rgba8()))
+    let bytes = assets::read("skin", &format!("{filename}.png"))?;
+    let mut bitmap =
+        image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)?.into_rgba8();
+    pure_memory::colorize(key, &mut bitmap);
+    Ok((key.to_owned(), bitmap))
 }
 
 fn labels(

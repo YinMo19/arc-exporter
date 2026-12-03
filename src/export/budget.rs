@@ -7,6 +7,7 @@ use std::path::PathBuf;
 struct FileBudget {
     total: u64,
     video: u64,
+    audio: u64,
 }
 
 impl FileBudget {
@@ -24,7 +25,11 @@ impl FileBudget {
             audio_bytes as f64 / 1e6
         );
 
-        Ok(Self { total, video })
+        Ok(Self {
+            total,
+            video,
+            audio: audio_bytes,
+        })
     }
 }
 
@@ -38,9 +43,12 @@ impl Playback<'_> {
         megabytes: u32,
     ) -> Result<PathBuf> {
         progress.set_message("Audio");
-        let audio = mix.encode()?;
-        let budget = FileBudget::new(megabytes, &audio, clip.frames)?;
         let seconds = clip.frames as f64 / f64::from(self.settings.fps);
+        // Aim for 5% of the complete file, within a useful range for stereo AAC.
+        let audio_bitrate =
+            (f64::from(megabytes) * 8_000_000. * 0.05 / seconds).clamp(96_000., 192_000.) as usize;
+        let audio = [mix.portable_track(audio_bitrate)?];
+        let budget = FileBudget::new(megabytes, &audio, clip.frames)?;
         let mut rate =
             (0.985 * budget.video as f64 * 8. / seconds).min(f64::from(self.settings.bitrate));
 
@@ -50,7 +58,8 @@ impl Playback<'_> {
                 "too little space for video after audio and MP4 overhead"
             );
             eprintln!(
-                "Size limit {megabytes} MB · video {:.3} Mbps · pass {attempt_index}",
+                "Size limit {megabytes} MB · AAC {:.2} MB · video {:.3} Mbps · pass {attempt_index}",
+                budget.audio as f64 / 1e6,
                 rate / 1e6
             );
             let mut settings = self.settings;

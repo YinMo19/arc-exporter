@@ -97,7 +97,6 @@ impl<'a> Impacts<'a> {
             .chart
             .sounds
             .iter()
-            .filter(|_| mix.hit_gain > 0.)
             .map(|(t, s)| {
                 (
                     (i64::from(*t) + i64::from(mix.chart.offset)) * 48 - start,
@@ -147,9 +146,10 @@ pub(crate) struct Mix<'a> {
     pub music_gain: f32,
     pub hit_gain: f32,
     pub gauge_gain: f32,
-    pub hitsounds_first: bool,
+    pub hitsounds: bool,
     pub lead_in: f64,
     pub lead_out: f64,
+    pub shutter_at: Option<f64>,
 }
 
 /// Emit exactly the requested lead-in on the mix clock, including any silence after the cue.
@@ -159,7 +159,11 @@ fn opening_audio(
     mut emit: impl FnMut(&[Stereo]) -> Result<()>,
 ) -> Result<()> {
     let frames = decode::at(seconds).max(0) as usize;
-    let cue = assets::read("audio", "opening.i16le")?;
+    let cue = if gain > 0. {
+        assets::read("audio", "opening.i16le")?
+    } else {
+        Vec::new()
+    };
     let mut source = cue.as_chunks::<4>().0.iter();
     let mut block = [(0., 0.); 1024];
     let scale = gain / 32768.;
@@ -178,6 +182,11 @@ fn opening_audio(
 }
 
 impl Mix<'_> {
+    pub fn portable_track(&self, bitrate: usize) -> Result<Track> {
+        let cues = cues::load(self)?;
+        self.encode_aac(&cues, self.hitsounds, bitrate)
+    }
+
     pub fn encode(&self) -> Result<Vec<Track>> {
         let cues = cues::load(self)?;
         if self.hit_gain == 0. {
@@ -186,22 +195,29 @@ impl Mix<'_> {
 
         let (music, mixed) = rayon::join(
             || crate::cancel::worker(|| original::encode(self, &cues)),
-            || crate::cancel::worker(|| self.encode_mix(&cues)),
+            || crate::cancel::worker(|| self.encode_aac(&cues, true, 256_000)),
         );
         let (music, mixed) = crate::cancel::results(music, mixed)?;
-        if self.hitsounds_first {
+        if self.hitsounds {
             Ok(vec![mixed, music])
         } else {
             Ok(vec![music, mixed])
         }
     }
 
-    fn encode_mix(&self, cues: &[cues::Cue]) -> Result<Track> {
-        let hits = Impacts::prepare(self)?;
-        let mut aac = encode::Aac::new(!hits.events.is_empty() || !cues.is_empty())?;
+    fn encode_aac(&self, cues: &[cues::Cue], include_hits: bool, bitrate: usize) -> Result<Track> {
+        let hits = if include_hits && self.hit_gain > 0. {
+            Some(Impacts::prepare(self)?)
+        } else {
+            None
+        };
+        let limit = hits.as_ref().is_some_and(|h| !h.events.is_empty()) || !cues.is_empty();
+        let mut aac = encode::Aac::new(bitrate, limit)?;
 
         let mix_effects = |cursor, buffer: &mut [Stereo]| {
-            hits.apply(cursor, buffer);
+            if let Some(hits) = &hits {
+                hits.apply(cursor, buffer);
+            }
             for cue in cues {
                 cue.apply(cursor, buffer);
             }
@@ -215,16 +231,22 @@ impl Mix<'_> {
         if self.lead_in > 0. {
             opening_audio(self.lead_in, self.gain, |block| aac.push(block))?;
         }
+        let plain_music = hits.is_none() && cues.is_empty() && self.music_gain == 1.;
         decode::read(self.music, start..start + frames, |music| {
-            buffer.clear();
-            buffer.extend(
+            let block = if plain_music {
                 music
-                    .iter()
-                    .map(|&(l, r)| (l * self.music_gain, r * self.music_gain)),
-            );
-            mix_effects(cursor, &mut buffer);
-            aac.push(&buffer)?;
-            cursor += buffer.len() as i64;
+            } else {
+                buffer.clear();
+                buffer.extend(
+                    music
+                        .iter()
+                        .map(|&(l, r)| (l * self.music_gain, r * self.music_gain)),
+                );
+                mix_effects(cursor, &mut buffer);
+                &buffer
+            };
+            aac.push(block)?;
+            cursor += music.len() as i64;
             Ok(())
         })?;
 
@@ -243,6 +265,10 @@ impl Mix<'_> {
             cursor += buffer.len() as i64;
         }
 
-        aac.finish()
+        aac.finish(if hits.is_some() {
+            "Music + hit sounds"
+        } else {
+            "Music"
+        })
     }
 }

@@ -1,3 +1,4 @@
+mod animation;
 mod fsb;
 mod sound;
 mod unity;
@@ -87,7 +88,7 @@ impl Import {
         fs::File::create(pack.join(MARKER))?;
         publish(&pack, &output, parent)?;
         println!(
-            "Imported {} textures, {} fonts and 10 sounds to {}",
+            "Imported {} textures, {} fonts, 7 sounds and the Pure Memory animation to {}",
             unity::TEXTURES.len(),
             unity::FONTS.len(),
             output.display()
@@ -96,18 +97,33 @@ impl Import {
     }
 }
 
-fn check_contents(installed: &Path, replacement: &Path) -> Result<()> {
+fn check_contents(installed: &Path, replacement: &Path, root: &Path) -> Result<()> {
     for entry in fs::read_dir(installed)? {
         let entry = entry?;
         let next = replacement.join(entry.file_name());
         let kind = entry.file_type()?;
+        // These are the only retired files that a 0.5.0 pack may also contain.
+        let path = entry.path();
+        let relative = path.strip_prefix(root)?;
+        if kind.is_file()
+            && [
+                "skin/grade_ex+.png",
+                "audio/grade_appear.f32le",
+                "audio/res_full.f32le",
+                "audio/res_loop.f32le",
+            ]
+            .iter()
+            .any(|legacy| relative == Path::new(legacy))
+        {
+            continue;
+        }
         ensure!(
             (kind.is_file() && next.is_file()) || (kind.is_dir() && next.is_dir()),
             "extra file in asset directory: {}",
             entry.path().display()
         );
         if kind.is_dir() {
-            check_contents(&entry.path(), &next)?;
+            check_contents(&entry.path(), &next, root)?;
         }
     }
     Ok(())
@@ -148,7 +164,7 @@ fn publish(pack: &Path, output: &Path, parent: &Path) -> Result<()> {
             "{} contains other files. Choose an empty --output directory.",
             output.display()
         );
-        check_contents(output, pack)?;
+        check_contents(output, pack, output)?;
     }
     replace_pack(pack, output)
 }

@@ -9,8 +9,8 @@ use crate::{
     cli::Args,
     progress,
     project::{self, Project},
-    render::Scene,
-    skin::Skin,
+    render::{SHUTTER_CLOSE_SECONDS, Scene},
+    skin::{Skin, pure_memory::PureMemory},
     video::{Video, VideoSettings},
 };
 use anyhow::{Context, Result, ensure};
@@ -23,6 +23,7 @@ struct Clip {
     frames: usize,
     lead_in: f64,
     lead_out: f64,
+    ending: Option<PureMemory>,
 }
 
 impl Clip {
@@ -38,14 +39,28 @@ impl Clip {
         let length = length.min(total - args.start);
         ensure!(length >= 1. / 48000., "clip is shorter than a sample");
 
-        let full = args.start == 0. && args.duration.is_none() && !args.gameplay_only;
-        let (lead_in, lead_out) = if full {
-            (INTRO_SECONDS as f64, 4.2 + args.result_seconds)
+        ensure!(
+            !args.perfect || length == total - args.start,
+            "--perfect requires a clip that reaches the end of the song"
+        );
+        let ending = args.perfect.then(PureMemory::load).transpose()?;
+        let lead_in = if args.start == 0. && args.duration.is_none() && !args.gameplay_only {
+            INTRO_SECONDS as f64
         } else {
-            (0., 0.)
+            0.
         };
-        let video_length = lead_in + length + lead_out;
-        let frames = ((video_length * args.fps as f64 - 1e-8).ceil() as usize).max(1);
+
+        let song_end = lead_in + length;
+        let fps = f64::from(args.fps);
+        let frames_until = |seconds: f64| ((seconds * fps - 1e-8).ceil() as usize).max(1);
+        let (frames, lead_out) = match &ending {
+            Some(fx) => {
+                // Include the first frame at or after the instant the shutters fully meet.
+                let frames = frames_until(song_end + fx.seconds + SHUTTER_CLOSE_SECONDS) + 1;
+                (frames, frames as f64 / fps - song_end)
+            }
+            None => (frames_until(song_end), 0.),
+        };
 
         Ok(Self {
             start: args.start,
@@ -53,6 +68,7 @@ impl Clip {
             frames,
             lead_in,
             lead_out,
+            ending,
         })
     }
 }
@@ -147,11 +163,10 @@ impl Playback<'_> {
             if clip.lead_in > 0. && elapsed < 4.9 {
                 scene.opening(elapsed);
             }
-            if clip.lead_out > 0. && song_time >= self.total {
-                let ticks = &self.project.chart.ticks;
-                let judged =
-                    ticks.partition_point(|&t| f64::from(t) <= self.chart_time(self.total));
-                scene.ending(song_time - self.total, judged, ticks.len());
+            if song_time >= self.total
+                && let Some(fx) = &clip.ending
+            {
+                scene.ending(fx, song_time - self.total);
             }
             video.frame(&scene.vertices)?;
 
@@ -181,9 +196,13 @@ pub fn run(args: Args) -> Result<()> {
         .gauge
         .or_else(|| project::preferences()["HpBarChange"].as_i64())
         .unwrap_or(1);
-    let ending =
-        args.frame.is_none() && args.start == 0. && args.duration.is_none() && !args.gameplay_only;
-    let skin = p.skin(args.skin.as_deref(), hud_scale, story, gauge_mode, ending)?;
+    let skin = p.skin(
+        args.skin.as_deref(),
+        hud_scale,
+        story,
+        gauge_mode,
+        args.perfect,
+    )?;
     let gauge = Gauge::new(&p.chart, total, args.fps, skin.level_eleven, gauge_mode);
     let playback = Playback {
         gauge: &gauge,
@@ -213,9 +232,10 @@ pub fn run(args: Args) -> Result<()> {
         hit_gain: levels.hit,
         gauge_gain: levels.gauge,
         music_gain: levels.music,
-        hitsounds_first: args.hitsounds,
+        hitsounds: args.hitsounds,
         lead_in: clip.lead_in,
         lead_out: clip.lead_out,
+        shutter_at: clip.ending.as_ref().map(|fx| clip.length + fx.seconds),
     };
 
     eprintln!(

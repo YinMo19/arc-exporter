@@ -7,7 +7,6 @@ pub(super) struct Cue {
     pub time: f64,
     pub gain: f32,
     pub samples: Vec<Stereo>,
-    repeat: bool,
 }
 
 pub(super) fn load(mix: &Mix<'_>) -> Result<Vec<Cue>> {
@@ -17,23 +16,20 @@ pub(super) fn load(mix: &Mix<'_>) -> Result<Vec<Cue>> {
         .cue_times(mix.chart, mix.fps)
         .map(|(name, t)| (name, t - mix.start, mix.gauge_gain))
         .filter(|(_, t, _)| *t < mix.len);
-    let ending = [
-        ("track_pure", 0.),
-        ("shutter_close", 2.95),
-        ("res_full", 4.2),
-        ("grade_appear", 4.2),
-        ("res_loop", 4.2 + 1511. / 60.),
-    ]
-    .into_iter()
-    .filter(|&(_, delta)| delta < mix.lead_out)
-    .map(|(name, delta)| (name, mix.len + delta, mix.gain));
+    let ending = mix.shutter_at.into_iter().flat_map(|shutter| {
+        [
+            ("track_pure", mix.len, mix.gain),
+            ("shutter_close", shutter, mix.gain),
+        ]
+    });
 
     for (name, time, gain) in gauge.chain(ending).filter(|&(_, _, gain)| gain > 0.) {
         let bytes = match assets::read("audio", &format!("{name}.f32le")) {
             Ok(bytes) => bytes,
             Err(e)
-                if e.downcast_ref::<std::io::Error>()
-                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+                if !matches!(name, "track_pure" | "shutter_close")
+                    && e.downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
             {
                 eprintln!(
                     "Missing sound {name}. Run arc-exporter import to refresh your asset pack."
@@ -47,66 +43,37 @@ pub(super) fn load(mix: &Mix<'_>) -> Result<Vec<Cue>> {
             "invalid {name} stereo PCM"
         );
         if time + (bytes.len() / 8) as f64 / f64::from(RATE) > 0. {
+            let mut samples = pcm_samples(&bytes);
+            if matches!(name, "track_pure" | "shutter_close") {
+                // Both cues can ring through the closing motion. Fade only at the final cut.
+                let limit = super::decode::at(mix.len + mix.lead_out - time).max(0) as usize;
+                if limit < samples.len() {
+                    samples.truncate(limit);
+                    for (i, (l, r)) in samples.iter_mut().rev().take(480).enumerate() {
+                        let gain = i as f32 / 480.;
+                        *l *= gain;
+                        *r *= gain;
+                    }
+                }
+            }
             cues.push(Cue {
                 time,
                 gain,
-                samples: {
-                    let mut samples = pcm_samples(&bytes);
-                    if name == "res_full" {
-                        samples.truncate(1511 * 800);
-                    }
-                    samples
-                },
-                repeat: name == "res_loop",
+                samples,
             });
         }
     }
     Ok(cues)
 }
 
-// Visit the contiguous spans of one effect that overlap this output block.
-fn spans(
-    position: i64,
-    count: usize,
-    start: i64,
-    len: usize,
-    repeat: bool,
-    mut visit: impl FnMut(usize, usize, usize),
-) {
-    if len == 0 {
-        return;
-    }
-    let mut at = position.max(start);
-    let end = position + count as i64;
-    while at < end {
-        let elapsed = (at - start) as usize;
-        if !repeat && elapsed >= len {
-            break;
-        }
-        let source = elapsed % len;
-        let take = (len - source).min((end - at) as usize);
-        visit((at - position) as usize, source, take);
-        at += take as i64;
-    }
-}
-
 impl Cue {
     pub fn apply(&self, position: i64, block: &mut [Stereo]) {
-        spans(
+        super::add_block(
+            block,
             position,
-            block.len(),
             super::decode::at(self.time),
-            self.samples.len(),
-            self.repeat,
-            |dst, src, n| {
-                for ((l, r), (sl, sr)) in block[dst..dst + n]
-                    .iter_mut()
-                    .zip(&self.samples[src..src + n])
-                {
-                    *l += sl * self.gain;
-                    *r += sr * self.gain;
-                }
-            },
+            &self.samples,
+            self.gain,
         );
     }
 }
@@ -114,7 +81,6 @@ impl Cue {
 // Convert the short effects once. Leave the original song in its native layout and sample clock.
 pub(super) struct NativeCue {
     gain: f32,
-    repeat: bool,
     start: i64,
     channels: Vec<Vec<f32>>,
 }
@@ -139,7 +105,6 @@ impl NativeCue {
 
         Ok(Self {
             gain: cue.gain,
-            repeat: cue.repeat,
             start: lead + (cue.time * f64::from(rate)).round() as i64,
             channels,
         })
@@ -149,32 +114,26 @@ impl NativeCue {
         let position = frame
             .pts()
             .context("missing sample timestamp on the music track")?;
-        if position + frame.samples() as i64 <= self.start
-            || (!self.repeat && position >= self.start + self.channels[0].len() as i64)
-        {
+        let begin = position.max(self.start);
+        let end =
+            (position + frame.samples() as i64).min(self.start + self.channels[0].len() as i64);
+        if begin >= end {
             return Ok(());
         }
+        let count = (end - begin) as usize;
+        let dst = (begin - position) as usize;
+        let src = (begin - self.start) as usize;
         // The filter may share its buffer with the decoded input.
         let rc = unsafe { ffmpeg_next::ffi::av_frame_make_writable(frame.as_mut_ptr()) };
         if rc < 0 {
             return Err(ffmpeg_next::Error::from(rc).into());
         }
         let scale = f64::from(self.gain) * 2147483648.;
-        let samples = frame.samples();
         for (index, data) in self.channels.iter().enumerate() {
-            let out = frame.plane_mut::<i32>(index);
-            spans(
-                position,
-                samples,
-                self.start,
-                data.len(),
-                self.repeat,
-                |dst, src, n| {
-                    for (o, &v) in out[dst..dst + n].iter_mut().zip(&data[src..src + n]) {
-                        *o = (f64::from(*o) + f64::from(v) * scale).round() as i32;
-                    }
-                },
-            );
+            let out = &mut frame.plane_mut::<i32>(index)[dst..dst + count];
+            for (sample, &cue) in out.iter_mut().zip(&data[src..src + count]) {
+                *sample = (f64::from(*sample) + f64::from(cue) * scale).round() as i32;
+            }
         }
         Ok(())
     }

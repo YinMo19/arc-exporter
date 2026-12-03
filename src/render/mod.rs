@@ -1,6 +1,8 @@
 mod arc_mesh;
 mod arcs;
 mod camera;
+mod ending;
+pub(crate) use ending::SHUTTER_CLOSE_SECONDS;
 mod gauge;
 mod hud;
 mod notes;

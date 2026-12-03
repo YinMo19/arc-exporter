@@ -98,13 +98,13 @@ pub(crate) struct Args {
     #[arg(long)]
     pub bitrate: Option<f64>,
 
-    /// Maximum complete MP4 size in decimal MB, including all audio tracks
+    /// Maximum complete MP4 size in decimal MB, with one stereo AAC track
     #[arg(long, conflicts_with = "bitrate", value_parser = clap::value_parser!(u32).range(1..))]
     pub max_mb: Option<u32>,
 
     /// Save the frame at this song time, e.g. 47.5, 47500ms or 1:12.500
     #[arg(long, value_name = "TIME", value_parser = time::parse,
-        conflicts_with_all = ["start", "duration", "gameplay_only", "encoder", "bitrate", "max_mb", "hitsounds", "sfx_volume", "one_app", "transfer","music_volume","gauge_volume","hit_volume","result_seconds"])]
+        conflicts_with_all = ["start", "duration", "gameplay_only", "encoder", "bitrate", "max_mb", "hitsounds", "sfx_volume", "one_app", "transfer","music_volume","gauge_volume","hit_volume"])]
     pub frame: Option<Duration>,
 
     /// Clip start on the song timeline, in seconds
@@ -115,23 +115,23 @@ pub(crate) struct Args {
     #[arg(long)]
     pub duration: Option<f64>,
 
-    /// Export the song timeline without the opening and result presentation
+    /// Skip the opening on a full-song export
     #[arg(long)]
     pub gameplay_only: bool,
+
+    /// Append Pure Memory and its closing shutters, with sound, at the end of the song
+    #[arg(long, conflicts_with = "frame")]
+    pub perfect: bool,
 
     /// Arcade-One gauge ID (0 hidden, 1 overflow, 2 normal, through 13 Lagrange)
     #[arg(long,value_parser=clap::value_parser!(i64).range(0..=13))]
     pub gauge: Option<i64>,
 
-    /// Seconds to show the result after the closing shutters on full exports
-    #[arg(long, default_value_t = 6.)]
-    pub result_seconds: f64,
-
     /// Use the Chart, Effect and HpBar volumes saved by Arcade-One
     #[arg(long,conflicts_with_all=["music_volume","sfx_volume","hit_volume","gauge_volume","frame"])]
     pub one_mix: bool,
 
-    /// Music gain on both audio tracks
+    /// Music gain on all exported audio
     #[arg(long, default_value_t = 1.)]
     pub music_volume: f32,
 
@@ -147,11 +147,11 @@ pub(crate) struct Args {
     #[arg(long)]
     pub speed: Option<f64>,
 
-    /// Play the mix of music and hit sounds as the first/default audio track
+    /// Include hit sounds on the default audio track (the only track with --max-mb)
     #[arg(long)]
     pub hitsounds: bool,
 
-    /// Opening, gauge and hit-sound gain (0 exports music alone)
+    /// Opening, Pure Memory, gauge and hit-sound gain (0 exports music alone)
     #[arg(long, default_value_t = 0.65)]
     pub sfx_volume: f32,
 
@@ -226,10 +226,6 @@ impl Args {
         ensure!(
             (0.0..=5.).contains(&self.sfx_volume),
             "--sfx-volume must be between 0 and 5"
-        );
-        ensure!(
-            self.result_seconds.is_finite() && self.result_seconds >= 0.,
-            "--result-seconds must be finite and non-negative"
         );
         for (name, value) in [
             ("music", Some(self.music_volume)),
