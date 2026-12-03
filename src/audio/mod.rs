@@ -42,8 +42,12 @@ fn load_sound(key: &Sound, dir: &Path, app: Option<&Path>) -> Result<Vec<Stereo>
     let path = match (key, app) {
         (Sound::Tap, None) => return Ok(pcm_samples(&assets::read("audio", "tap.f32le")?)),
         (Sound::Arc, None) => return Ok(pcm_samples(&assets::read("audio", "arc.f32le")?)),
-        (Sound::Tap, Some(app)) => app.join("Contents/Resources/Data/StreamingAssets/tap.wav"),
-        (Sound::Arc, Some(app)) => app.join("Contents/Resources/Data/StreamingAssets/arc.wav"),
+        (Sound::Tap, Some(app)) => {
+            crate::import::data_directory(app).join("StreamingAssets/tap.wav")
+        }
+        (Sound::Arc, Some(app)) => {
+            crate::import::data_directory(app).join("StreamingAssets/arc.wav")
+        }
         (Sound::Custom(name), _) => custom_sound(dir, name)?,
     };
 

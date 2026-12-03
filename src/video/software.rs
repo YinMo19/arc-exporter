@@ -12,41 +12,35 @@ pub struct SoftwareEncoder {
 }
 
 impl SoftwareEncoder {
-    pub fn open(
+    fn open_named(
+        name: &str,
         settings: VideoSettings,
-        output: SyncSender<Packet>,
-    ) -> Result<(Self, VideoFormat)> {
-        let hevc = matches!(settings.encoder, Encoder::Hevc);
-        let name = match settings.encoder {
-            Encoder::Hevc => "libx265",
-            Encoder::Av1 => "libsvtav1",
-            Encoder::X264 => "libx264",
-            _ => anyhow::bail!("expected a software encoder"),
-        };
+        b_frames: usize,
+        opts: &[(&str, &str)],
+    ) -> Result<encoder::Video> {
         let codec = encoder::find_by_name(name)
             .with_context(|| format!("FFmpeg does not provide {name}"))?;
         let mut builder = codec::Context::new_with_codec(codec).encoder().video()?;
 
         builder.set_width(settings.width as u32);
         builder.set_height(settings.height as u32);
-        builder.set_format(format::Pixel::YUV420P);
+        let pixel =
+            if cfg!(windows) && matches!(settings.encoder, Encoder::Hardware | Encoder::Auto) {
+                format::Pixel::NV12
+            } else {
+                format::Pixel::YUV420P
+            };
+        builder.set_format(pixel);
         builder.set_time_base((1, settings.fps));
         builder.set_frame_rate(Some((settings.fps, 1)));
         builder.set_bit_rate(settings.bitrate as usize);
         builder.set_gop(2 * settings.fps as u32);
         if !matches!(settings.encoder, Encoder::Av1) {
-            // Keep the full-quality preset fast. A byte budget benefits from temporal prediction.
-            builder.set_max_b_frames(if hevc {
-                4
-            } else if settings.size_limited {
-                3
-            } else {
-                0
-            });
+            builder.set_max_b_frames(b_frames);
         }
         builder.set_colorspace(av::color::Space::BT709);
         builder.set_color_range(av::color::Range::MPEG);
-        // Match the transfer applied by Metal before the video-range YUV conversion.
+        // Match the transfer applied on the GPU before the video-range YUV conversion.
         unsafe {
             let context = &mut *builder.as_mut_ptr();
             context.color_primaries = av::color::Primaries::BT709.into();
@@ -60,18 +54,71 @@ impl SoftwareEncoder {
         builder.set_flags(codec::flag::Flags::GLOBAL_HEADER);
 
         let mut options = av::Dictionary::new();
-        match settings.encoder {
-            Encoder::Av1 => {
-                options.set("preset", "9");
-                options.set("svtav1-params", "tune=0");
-            }
-            Encoder::Hevc => {
-                options.set("preset", "veryfast");
-                options.set("x265-params", "log-level=error:repeat-headers=0");
-            }
-            _ => options.set("preset", "veryfast"),
+        for &(k, v) in opts {
+            options.set(k, v);
         }
-        let codec = builder.open_as_with(codec, options)?;
+        Ok(builder.open_as_with(codec, options)?)
+    }
+
+    #[cfg(windows)]
+    fn open_windows_hardware(settings: VideoSettings) -> Result<encoder::Video> {
+        let candidates: &[(&str, &[(&str, &str)])] = &[
+            ("h264_nvenc", &[("preset", "p4"), ("rc", "vbr")]),
+            ("h264_amf", &[]),
+            ("h264_qsv", &[]),
+            ("h264_mf", &[("hw_encoding", "1")]),
+        ];
+        let preferred_b = if settings.size_limited { 3 } else { 0 };
+        let mut last_error = None;
+
+        for &(name, opts) in candidates {
+            match Self::open_named(name, settings, preferred_b, opts) {
+                Ok(codec) => return Ok(codec),
+                Err(e) if preferred_b > 0 => {
+                    if let Ok(codec) = Self::open_named(name, settings, 0, opts) {
+                        return Ok(codec);
+                    }
+                    last_error = Some(e);
+                }
+                Err(e) => last_error = Some(e),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| anyhow::anyhow!("no Windows hardware H.264 encoder available")))
+    }
+
+    pub fn open(
+        settings: VideoSettings,
+        output: SyncSender<Packet>,
+    ) -> Result<(Self, VideoFormat)> {
+        let hevc = matches!(settings.encoder, Encoder::Hevc);
+        let codec = match settings.encoder {
+            Encoder::Hevc => Self::open_named(
+                "libx265",
+                settings,
+                4,
+                &[
+                    ("preset", "veryfast"),
+                    ("x265-params", "log-level=error:repeat-headers=0"),
+                ],
+            )?,
+            Encoder::Av1 => Self::open_named(
+                "libsvtav1",
+                settings,
+                0,
+                &[("preset", "9"), ("svtav1-params", "tune=0")],
+            )?,
+            Encoder::X264 => Self::open_named(
+                "libx264",
+                settings,
+                if settings.size_limited { 3 } else { 0 },
+                &[("preset", "veryfast")],
+            )?,
+            #[cfg(windows)]
+            Encoder::Hardware | Encoder::Auto => Self::open_windows_hardware(settings)?,
+            #[cfg(not(windows))]
+            _ => anyhow::bail!("expected a software encoder"),
+        };
 
         let mut params = codec::Parameters::from(&codec);
         if hevc {
@@ -94,11 +141,16 @@ impl SoftwareEncoder {
         ))
     }
 
-    /// The caller owns the I420 planes until this function returns. FFmpeg copies
+    #[cfg(windows)]
+    pub(super) fn uses_nv12(&self) -> bool {
+        self.codec.format() == format::Pixel::NV12
+    }
+
+    /// The caller owns the mapped planes until this function returns. FFmpeg copies
     /// non-reference-counted input if the encoder needs to retain it.
     unsafe fn encode(&mut self, planes: *const u8, stride: i32, pts: i64) -> Result<()> {
         let mut image = frame::Video::empty();
-        image.set_format(format::Pixel::YUV420P);
+        image.set_format(self.codec.format());
         image.set_width(self.codec.width());
         image.set_height(self.codec.height());
         image.set_pts(Some(pts));
@@ -109,10 +161,14 @@ impl SoftwareEncoder {
             let raw = &mut *image.as_mut_ptr();
             raw.data[0] = planes.cast_mut();
             raw.data[1] = planes.add(chroma_offset).cast_mut();
-            raw.data[2] = planes.add(chroma_offset + chroma_offset / 4).cast_mut();
             raw.linesize[0] = stride;
-            raw.linesize[1] = stride / 2;
-            raw.linesize[2] = stride / 2;
+            if self.codec.format() == format::Pixel::NV12 {
+                raw.linesize[1] = stride;
+            } else {
+                raw.data[2] = planes.add(chroma_offset + chroma_offset / 4).cast_mut();
+                raw.linesize[1] = stride / 2;
+                raw.linesize[2] = stride / 2;
+            }
             raw.duration = 1;
         }
 
@@ -154,7 +210,7 @@ pub unsafe extern "C" fn consume(
     stride: i32,
     pts: i64,
 ) -> bool {
-    // Called synchronously on the render thread, after the Metal command has completed.
+    // Called synchronously on the render thread, after GPU readback has completed.
     let encoder = unsafe { &mut *context.cast::<SoftwareEncoder>() };
     match unsafe { encoder.encode(planes, stride, pts) } {
         Ok(()) => true,

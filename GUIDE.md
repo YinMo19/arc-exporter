@@ -14,7 +14,9 @@ dist/arc-exporter import --app "/Applications/Arcade-One.app"
 dist/arc-exporter /path/to/song
 ```
 
-The built-in Rust importer reads the local Unity bundle and sound banks offline and writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
+On Windows x64, extract `arc-exporter-windows-x86_64.zip` and keep the executable beside its FFmpeg DLLs. From PowerShell, run `.\arc-exporter.exe import --app "C:\path\to\Arcade-One"` once, then `.\arc-exporter.exe "C:\path\to\song"`. Imported assets are stored in `%APPDATA%\arc-exporter\assets`. The Windows package uses the [FFmpeg 8.1.2 shared build](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2).
+
+The built-in Rust importer reads the local Unity bundle and sound banks offline. On macOS it writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
 
 By default, each export gets the next available filename in the song directory, starting with `Rendering/arc-exp-v1.mp4`, then `arc-exp-v2.mp4`. The terminal shows the number of frames completed, the rendering speed and the estimated time remaining. When you specify an output with `-o`, add `--force` to replace an existing file once the new MP4 has finished muxing. A full export includes the opening animation. The music starts at 8 seconds, and the picture stays on screen for 4.2 seconds after the song ends.
 
@@ -101,6 +103,15 @@ Building from source requires Rust, the Xcode Command Line Tools, pkg-config and
 export PKG_CONFIG_PATH="$(brew --prefix ffmpeg@8)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 tools/package-macos.sh
 cargo clippy --locked --all-targets -- -D warnings
+```
+
+On Windows, the renderer uses Direct3D 11 (`native/video_win.cpp` and `native/playfield.hlsl`) with the same 4-slot asynchronous readback pipeline, querying `ID3D11VideoDevice` for hardware AV1 decode support and probing `h264_nvenc`, `h264_amf`, `h264_qsv` and `h264_mf` for `--encoder hardware`. Building requires MSVC, LLVM (`LIBCLANG_PATH`) and an FFmpeg 8 shared development build (`FFMPEG_DIR`). Assets are imported from a local Windows Arcade-One folder into `%APPDATA%\arc-exporter\assets`.
+
+```powershell
+$env:FFMPEG_DIR = "C:\path\to\ffmpeg-8-shared"
+$env:LIBCLANG_PATH = "C:\path\to\llvm\bin"
+powershell -ExecutionPolicy Bypass -File tools/package-windows.ps1
+.\dist\arc-exporter.exe import --app "C:\path\to\Arcade-One"
 ```
 
 ## Local benchmarks and validation
