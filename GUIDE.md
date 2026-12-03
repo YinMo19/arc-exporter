@@ -66,6 +66,14 @@ For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-onl
 | `--one-app PATH` | Use tap.wav and arc.wav from another Arcade-One.app bundle. |
 | `RAYON_NUM_THREADS` | Set the number of Rayon worker threads. |
 
+### Shell completion
+
+`arc-exporter completion <SHELL>` prints a completion script for Bash, zsh, fish, PowerShell or Elvish. In zsh, add this line to `~/.zshrc` after completion initialization (`compinit`).
+
+```zsh
+eval "$(arc-exporter completion zsh)"
+```
+
 ## Rendering and chart support
 
 The HUD uses Exo Regular for the score, Exo SemiBold for the gauge value, GeosansLight Bold for the combo, and Kazesawa for the title, artist and difficulty. The imported Noto CJK font supplies missing glyphs. The pause button, score panel, gauge, jacket placeholder, opening shutters and hit-effect animation frames come from the local One installation. The HUD scales with the canvas. Notes and arcs use perspective projection in world space, with camera distance and field of view adjusted to the viewport aspect ratio. Long titles are compressed horizontally to fit One's panel width.

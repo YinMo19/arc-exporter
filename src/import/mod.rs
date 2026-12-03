@@ -25,7 +25,7 @@ pub(crate) struct Import {
     app: PathBuf,
 
     /// Asset directory (defaults to ARC_EXPORTER_ASSETS or the user's app data folder)
-    #[arg(short, long)]
+    #[arg(short, long, value_hint = clap::ValueHint::DirPath)]
     output: Option<PathBuf>,
 }
 

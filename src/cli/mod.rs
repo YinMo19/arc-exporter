@@ -1,6 +1,7 @@
 use crate::{project::video_default, video::VideoSettings};
 use anyhow::{Result, ensure};
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, Parser, ValueEnum, ValueHint};
+use clap_complete::{CompleteEnv, Shell, env::Shells};
 use std::{path::PathBuf, time::Duration};
 
 mod time;
@@ -67,7 +68,7 @@ pub(crate) struct Args {
     pub input: PathBuf,
 
     /// Output path (default: the next Rendering/arc-exp-vN.mp4 or .png)
-    #[arg(short, long)]
+    #[arg(short, long, value_hint = ValueHint::FilePath)]
     pub output: Option<PathBuf>,
 
     /// Directory inputs use One's last working difficulty (or 2)
@@ -156,7 +157,7 @@ pub(crate) struct Args {
     pub sfx_volume: f32,
 
     /// Override the imported playfield textures with this skin directory
-    #[arg(long)]
+    #[arg(long, value_hint = ValueHint::DirPath)]
     pub skin: Option<PathBuf>,
 
     /// Override the imported hit sounds with WAVs from this Arcade-One.app
@@ -172,6 +173,30 @@ pub(crate) struct Args {
 pub(crate) enum Command {
     /// Import graphics, fonts and sound effects from a local Arcade-One.app
     Import(crate::import::Import),
+
+    /// Print a completion script for your shell
+    Completion {
+        #[arg(value_enum)]
+        shell: Shell,
+    },
+}
+
+const COMPLETION_ENV: &str = "ARC_EXPORTER_COMPLETE";
+
+pub(crate) fn complete_if_requested() {
+    CompleteEnv::with_factory(Args::command)
+        .var(COMPLETION_ENV)
+        .complete();
+}
+
+pub(crate) fn write_completion(shell: Shell) -> Result<()> {
+    let bin = env!("CARGO_BIN_NAME");
+    let shells = Shells::builtins();
+    let completer = shells
+        .completer(&shell.to_string())
+        .ok_or_else(|| anyhow::anyhow!("Unsupported shell: {shell}"))?;
+    completer.write_registration(COMPLETION_ENV, bin, bin, bin, &mut std::io::stdout().lock())?;
+    Ok(())
 }
 
 fn output_size(width: Option<i32>, height: Option<i32>, preset: (i32, i32)) -> (i32, i32) {
