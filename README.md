@@ -16,12 +16,28 @@ We use native Objective-C and Metal to render the texture and Rust's `rayon` cra
 
 Installation
 ---
+
+**macOS**
+
 ```sh
 # please add ~/.local/bin/ to your PATH.
 curl -fsSL https://github.com/YinMo19/arc-exporter/releases/latest/download/install.sh | sh
 ```
 
 The installer imports fonts, textures and sounds from `/Applications/Arcade-One.app`. If you keep [Arcade-One](https://a1.yyyr.org/) elsewhere, run `arc-exporter import --app "/path/to/Arcade-One.app"`. For a manual install, run `./arc-exporter import` from the extracted archive. The exporter then reads `~/Library/Application Support/arc-exporter/assets` on each run.
+
+**Windows x64 (PowerShell)**
+
+```powershell
+$zip = Join-Path $env:TEMP "arc-exporter-windows-x86_64.zip"
+Invoke-WebRequest -UseBasicParsing "https://github.com/YinMo19/arc-exporter/releases/latest/download/arc-exporter-windows-x86_64.zip" -OutFile $zip
+Expand-Archive -LiteralPath $zip -DestinationPath .\arc-exporter -Force
+Set-Location .\arc-exporter
+
+# Import once from your Arcade-One installation, then export a song.
+.\arc-exporter.exe import --app "C:\path\to\Arcade-One"
+.\arc-exporter.exe "C:\path\to\song"
+```
 
 How to use
 ---
