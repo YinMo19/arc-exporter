@@ -9,6 +9,7 @@ mod mux;
 mod progress;
 mod project;
 mod render;
+mod sheet;
 mod skin;
 mod storyboard;
 mod video;
@@ -23,6 +24,7 @@ fn main() -> Result<()> {
     match args.command.take() {
         Some(cli::Command::Completion { shell }) => cli::write_completion(shell),
         Some(cli::Command::Import(import)) => run_media(|| import.run()),
+        Some(cli::Command::Chart(sheet)) => run_media(|| sheet.run()),
         None => run_media(|| export::run(args)),
     }
 }

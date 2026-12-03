@@ -32,7 +32,7 @@ pub struct Skin {
     pub score: [score::GlyphMetrics; 10],
 }
 
-fn label(font: &FontArc, fallback: &FontArc, text: &str, px: f32) -> RgbaImage {
+pub(crate) fn label(font: &FontArc, fallback: &FontArc, text: &str, px: f32) -> RgbaImage {
     let f = font.as_scaled(PxScale::from(px));
     let mut x = 2.;
     let mut previous = None;
@@ -151,7 +151,7 @@ const TEXTURES: &[&str] = &[
     "LaneHit",
 ];
 
-fn load_texture(
+pub(crate) fn load_texture(
     dir: Option<&Path>,
     selection: &Selection,
     key: &str,

@@ -1,7 +1,7 @@
 mod budget;
 mod movie;
 mod outputs;
-use outputs::Destination;
+pub(crate) use outputs::Destination;
 
 use crate::{
     audio,
@@ -182,9 +182,10 @@ pub fn run(args: Args) -> Result<()> {
     let clock = Instant::now();
     args.validate()?;
     let settings = args.video_settings()?;
-    let mut p = Project::open(&args)?;
+    let mut p = Project::open(&args.input, args.difficulty)?;
 
-    let dest = Destination::create(&args, &p.dir)?;
+    let extension = if args.frame.is_some() { "png" } else { "mp4" };
+    let dest = Destination::create(&p.dir, args.output.as_deref(), extension, args.force)?;
     let speed = project::note_speed(&args)?;
 
     let hud_scale = (settings.width as f32 / 1920.).min(settings.height as f32 / 1080.);

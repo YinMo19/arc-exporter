@@ -5,6 +5,7 @@ use clap_complete::{CompleteEnv, Shell, env::Shells};
 use std::{path::PathBuf, time::Duration};
 
 mod time;
+pub(crate) use time::parse as parse_time;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum Encoder {
@@ -171,6 +172,9 @@ pub(crate) struct Args {
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Render a top-down chart sheet as a PNG or zoomable SVG, for a whole song or a time range
+    Chart(crate::sheet::Options),
+
     /// Import graphics, fonts and sound effects from a local Arcade-One.app
     Import(crate::import::Import),
 

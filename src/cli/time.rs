@@ -2,7 +2,7 @@ use std::time::Duration;
 
 const FORMAT: &str = "expected seconds, milliseconds (47500ms), MM:SS or HH:MM:SS";
 
-pub(super) fn parse(input: &str) -> Result<Duration, &'static str> {
+pub(crate) fn parse(input: &str) -> Result<Duration, &'static str> {
     if let Some(ms) = input.strip_suffix("ms") {
         return ms
             .parse::<u64>()

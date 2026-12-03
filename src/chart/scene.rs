@@ -44,6 +44,33 @@ impl TransitionTrack {
         Ok(())
     }
 
+    pub fn active_between(&self, start: f64, end: f64) -> bool {
+        let first = self.0.partition_point(|e| f64::from(e.start) <= start);
+        self.at(start) > 0.
+            || self.at(end.next_down()) > 0.
+            || self.0[first..]
+                .iter()
+                .take_while(|e| f64::from(e.start) < end)
+                .any(|e| e.enabled || e.duration > 0.)
+    }
+
+    /// Times where the lane boundary changes slope or jumps, including an ongoing transition.
+    pub fn breakpoints(&self, start: f64, end: f64) -> Vec<f64> {
+        let first = self
+            .0
+            .partition_point(|e| f64::from(e.start) < start)
+            .saturating_sub(1);
+        let mut times: Vec<_> = self.0[first..]
+            .iter()
+            .take_while(|e| f64::from(e.start) < end)
+            .flat_map(|e| [f64::from(e.start), f64::from(e.start) + e.duration])
+            .filter(|&t| t > start && t < end)
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        times
+    }
+
     pub fn at(&self, now: f64) -> f64 {
         let count = self
             .0

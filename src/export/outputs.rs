@@ -33,7 +33,7 @@ fn numbered(mut staged: NamedTempFile, directory: &Path, extension: &str) -> Res
     }
 }
 
-pub(super) struct Destination {
+pub(crate) struct Destination {
     pub temporary: TempDir,
     directory: PathBuf,
     explicit: Option<PathBuf>,
@@ -42,9 +42,13 @@ pub(super) struct Destination {
 }
 
 impl Destination {
-    pub fn create(args: &crate::cli::Args, song: &Path) -> Result<Self> {
-        let extension = if args.frame.is_some() { "png" } else { "mp4" };
-        let directory = if let Some(output) = &args.output {
+    pub fn create(
+        song: &Path,
+        output: Option<&Path>,
+        extension: &'static str,
+        force: bool,
+    ) -> Result<Self> {
+        let directory = if let Some(output) = output {
             ensure!(
                 output
                     .extension()
@@ -52,7 +56,7 @@ impl Destination {
                 "output must end in .{extension}"
             );
             ensure!(
-                args.force || !output.exists(),
+                force || !output.exists(),
                 "{} already exists (choose -o or pass --force)",
                 output.display()
             );
@@ -72,8 +76,8 @@ impl Destination {
                 .tempdir_in(&directory)?,
             directory,
             extension,
-            explicit: args.output.clone(),
-            force: args.force,
+            explicit: output.map(Path::to_owned),
+            force,
         })
     }
 

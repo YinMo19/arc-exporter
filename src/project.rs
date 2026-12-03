@@ -32,17 +32,16 @@ fn asset(dir: &Path, stem: &str, extension: &str) -> PathBuf {
     }
 }
 
-fn select_chart(input: &Path, dir: &Path, args: &Args, meta: &Value) -> Result<PathBuf> {
+fn select_chart(input: &Path, dir: &Path, difficulty: Option<u8>, meta: &Value) -> Result<PathBuf> {
     if input.is_dir() {
-        let difficulty = args
-            .difficulty
+        let difficulty = difficulty
             .map(u64::from)
             .or_else(|| meta["LastWorkingDifficulty"].as_u64())
             .unwrap_or(2);
         return Ok(dir.join(format!("{difficulty}.aff")));
     }
     ensure!(
-        args.difficulty.is_none(),
+        difficulty.is_none(),
         "pass either an AFF or a directory with --difficulty"
     );
     ensure!(
@@ -55,11 +54,10 @@ fn select_chart(input: &Path, dir: &Path, args: &Args, meta: &Value) -> Result<P
 }
 
 impl Project {
-    pub fn open(args: &Args) -> Result<Self> {
-        let input = args
-            .input
+    pub fn open(input: &Path, difficulty: Option<u8>) -> Result<Self> {
+        let input = input
             .canonicalize()
-            .with_context(|| format!("opening {}", args.input.display()))?;
+            .with_context(|| format!("opening {}", input.display()))?;
         #[cfg(windows)]
         let input = input
             .to_str()
@@ -81,7 +79,7 @@ impl Project {
             Value::Null
         };
 
-        let aff = select_chart(&input, &dir, args, &meta)?;
+        let aff = select_chart(&input, &dir, difficulty, &meta)?;
         let stem = aff
             .file_stem()
             .and_then(|s| s.to_str())
@@ -113,7 +111,7 @@ impl Project {
             .or_else(|| self.meta["Difficulties"].get(self.stem.parse::<usize>().ok()?))
     }
 
-    fn difficulty_label(&self) -> (&str, &str) {
+    pub fn difficulty_label(&self) -> (&str, &str) {
         let name = self
             .stem
             .parse::<usize>()
@@ -128,6 +126,39 @@ impl Project {
         (name, rating)
     }
 
+    pub fn title(&self) -> &str {
+        self.difficulty()
+            .and_then(|r| r["Title"].as_str())
+            .or(self.meta["Title"].as_str())
+            .or_else(|| self.dir.file_name()?.to_str())
+            .unwrap_or("Untitled")
+    }
+
+    pub fn credit(&self, key: &str) -> Option<&str> {
+        self.difficulty()
+            .and_then(|d| d[key].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.meta[key].as_str().filter(|s| !s.trim().is_empty()))
+            .or_else(|| {
+                self.chart
+                    .metadata
+                    .iter()
+                    .find(|(k, v)| k.eq_ignore_ascii_case(key) && !v.is_empty())
+                    .map(|(_, v)| v.as_str())
+            })
+    }
+
+    pub fn chart_constant(&self) -> Option<String> {
+        self.difficulty()
+            .and_then(|d| d["Constant"].as_number())
+            .map(ToString::to_string)
+            .or_else(|| self.credit("Constant").map(str::to_owned))
+    }
+
+    pub fn artist(&self) -> &str {
+        self.meta["Artist"].as_str().unwrap_or("")
+    }
+
     pub fn skin(
         &self,
         dir: Option<&Path>,
@@ -136,37 +167,51 @@ impl Project {
         gauge: i64,
         ending: bool,
     ) -> Result<Skin> {
-        let bg = self.meta["SkinBackground"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("base_light");
-        ensure!(
-            Path::new(bg).file_name().is_some_and(|s| s == bg),
-            "invalid skin background"
-        );
-
-        let title = self
-            .difficulty()
-            .and_then(|r| r["Title"].as_str())
-            .or(self.meta["Title"].as_str())
-            .or_else(|| self.dir.file_name()?.to_str())
-            .unwrap_or("Untitled");
-        let cover = asset(&self.dir, &self.stem, "jpg");
-
+        let selection = self.skin_selection(story, gauge, ending)?;
+        let cover = self.cover();
         Skin::load(
             dir,
-            crate::skin::Selection {
-                story, gauge, ending,
-                custom_hits:self.chart.groups.iter().flat_map(|g|&g.notes).any(|n|matches!(&n.kind,chart::Kind::Arc(a) if a.fx.is_some() && !a.taps.is_empty())),
-                project: &self.meta,
-                background: bg,
-            },
-            title,
-            self.meta["Artist"].as_str().unwrap_or(""),
+            selection,
+            self.title(),
+            self.artist(),
             self.difficulty_label(),
             cover.is_file().then_some(cover.as_path()),
             hud_scale,
         )
+    }
+
+    pub fn cover(&self) -> PathBuf {
+        asset(&self.dir, &self.stem, "jpg")
+    }
+
+    pub fn skin_selection(
+        &self,
+        story: crate::storyboard::Storyboard,
+        gauge: i64,
+        ending: bool,
+    ) -> Result<crate::skin::Selection<'_>> {
+        let background = self.meta["SkinBackground"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .unwrap_or("base_light");
+        ensure!(
+            Path::new(background)
+                .file_name()
+                .is_some_and(|s| s == background),
+            "invalid skin background"
+        );
+
+        let custom_hits = self.chart.groups.iter().flat_map(|g| &g.notes).any(
+            |n| matches!(&n.kind, chart::Kind::Arc(a) if a.fx.is_some() && !a.taps.is_empty()),
+        );
+        Ok(crate::skin::Selection {
+            story,
+            gauge,
+            ending,
+            custom_hits,
+            project: &self.meta,
+            background,
+        })
     }
 
     pub fn base_bpm(&self) -> f64 {

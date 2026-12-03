@@ -40,10 +40,10 @@ fn args<'a>(s: &'a str, key: &str, n: usize) -> Result<Vec<&'a str>> {
 fn parse_note(line: &str, g: &mut Group, warnings: &mut Vec<String>) -> Result<()> {
     if line.starts_with("timing(") {
         let v = args(line, "timing", 3)?;
-        num(v[2])?; // Beats per bar controls the editor grid.
         g.timings.push(Timing {
             t: i(v[0])?,
             bpm: num(v[1])?,
+            beats_per_bar: num(v[2])?,
             pos: 0.,
         });
         return Ok(());

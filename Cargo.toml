@@ -1,6 +1,6 @@
 [package]
 name = "arc-exporter"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 exclude = ["/assets/", "/dist/", "/target/"]
 license = "GPL-2.0-or-later"
@@ -16,7 +16,10 @@ rabex = "0.3.3"
 lewton = { version = "0.10", default-features = false }
 crc32fast = "1"
 memchr = "2"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+resvg = { version = "0.50", default-features = false, features = ["raster-images"] }
+base64 = "0.22"
+png = "0.18"
 ab_glyph = "0.2"
 tempfile = "3"
 ffmpeg-next = { version = "8", default-features = false, features = ["format", "filter", "software-resampling"] }

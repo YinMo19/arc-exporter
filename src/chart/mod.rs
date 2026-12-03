@@ -12,6 +12,7 @@ use std::f64::consts::FRAC_PI_2;
 pub struct Timing {
     pub t: i32,
     pub bpm: f64,
+    pub beats_per_bar: f64,
     pub pos: f64,
 }
 
@@ -116,6 +117,10 @@ pub struct Group {
 }
 
 impl Group {
+    pub(crate) fn visibility_changes(&self) -> &[(i32, bool)] {
+        &self.visibility
+    }
+
     pub(crate) fn hide_at(&mut self, t: i32, hide: bool) {
         self.visibility.push((t, !hide));
     }

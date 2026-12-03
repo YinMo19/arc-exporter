@@ -66,6 +66,27 @@ For clips, `--start` and `--duration` use the song timeline. Use `--gameplay-onl
 | `--one-app PATH` | Use tap.wav and arc.wav from another Arcade-One.app bundle. |
 | `RAYON_NUM_THREADS` | Set the number of Rayon worker threads. |
 
+### 2D chart sheets
+
+Export a whole AFF or a selected time range as one image. Choose SVG for zooming into dense passages. It includes the artwork and glyph outlines and opens offline. PNG is useful for image uploads and renders at 2× by default.
+
+```sh
+arc-exporter chart .
+arc-exporter chart . -o overview.svg
+arc-exporter chart 2.aff --start 1:08 --end 1:16 -o phrase.png
+arc-exporter chart . -d 3 --start 55250ms --duration 8 --columns 2 --scale 3 -o detail.png
+```
+
+The time range is measured on the song clock and includes its start. A note exactly at the end belongs to the next range. Holds and arcs continue across column and crop boundaries. A full sheet spans the written notes, including any pickup before song time zero. The renderer divides the range evenly across a single row of up to 18 columns. Use `--columns 1` through `--columns 18` to set the count and `--scale 1` through `--scale 3` to set the PNG resolution. A standalone AFF works without its music file. The default output uses the next available `Rendering/arc-exp-vN.png`.
+
+Read each column from the bottom up, then move right. At the left edge of each track, cumulative combo appears above elapsed song time. Note values sit at the right edge (e.g. 16 for a sixteenth note, a dot for a dotted value, and `16/5` for five sixteenths). Main-group BPM changes appear in blue inside the track. Rapid changes show the minimum and maximum together. The footer places the jacket, song title and credits on the left. On the right, the judgment counts and song details sit together above the YinMo19 signature. On narrow sheets the two groups stack.
+
+Tracks, taps, holds and sky taps use the locally imported gameplay skin and the project’s skin settings. Labels use the imported GeosansLight-Bold font when available. Without a local import, the sheet uses plain symbols and a system font.
+
+The renderer reads the credits from the Arcade project or AFF headers. Put the jacket in the song directory (for example, `2.jpg`, `base.jpg` or `cover.png`), or select it with `--cover FILE`. A `songlist` or `songlist.json` in the parent directory can supply missing credits and a matching jacket. Use `--songlist FILE` for a separate local song library. A missing chart constant is shown as a dash.
+
+The sheet shows written lane positions and arc paths on a linear time axis. Native `hidegroup` and lane-widening events are respected. Add `--show-noinput` to include visible decorative groups. Camera motion, storyboard scripts and video effects belong to the gameplay export.
+
 ### Shell completion
 
 `arc-exporter completion <SHELL>` prints a completion script for Bash, zsh, fish, PowerShell or Elvish. In zsh, add this line to `~/.zshrc` after completion initialization (`compinit`).
