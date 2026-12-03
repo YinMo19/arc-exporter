@@ -13,7 +13,6 @@ install_exporter() (
         *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
     esac
 
-    base=https://github.com/YinMo19/arc-exporter/releases/latest/download
     archive="arc-exporter-macos-$arch.tar.gz"
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/arc-install.XXXXXXXX")
     staged=
@@ -21,12 +20,24 @@ install_exporter() (
     trap 'exit 1' HUP INT TERM
 
     fetch() {
-        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$base/$1" -o "$tmp/$1"
+        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$1" -o "$2"
     }
+    field() {
+        /usr/bin/plutil -extract "$1" raw -o - "$tmp/release.json"
+    }
+    fetch https://api.github.com/repos/YinMo19/arc-exporter/releases/latest "$tmp/release.json"
+    i=0
+    while name=$(field "assets.$i.name" 2>/dev/null) && [ "$name" != "$archive" ]; do
+        i=$((i + 1))
+    done
+    [ "$name" = "$archive" ] || { echo "Release is missing $archive." >&2; exit 1; }
+    digest=$(field "assets.$i.digest")
+    url=$(field "assets.$i.browser_download_url")
+
     echo "Downloading arc-exporter for $arch..." >&2
-    fetch "$archive.sha256"
-    fetch "$archive"
-    (cd "$tmp" && shasum -a 256 -c "$archive.sha256")
+    fetch "$url" "$tmp/$archive"
+    actual=$(shasum -a 256 < "$tmp/$archive")
+    [ "sha256:${actual%% *}" = "$digest" ] || { echo "SHA-256 mismatch for $archive." >&2; exit 1; }
     tar -xzf "$tmp/$archive" -C "$tmp"
     codesign --verify --strict "$tmp/arc-exporter"
 

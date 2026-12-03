@@ -3,7 +3,6 @@ param([string]$InstallDir = (Join-Path $PWD 'arc-exporter'))
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue' # Windows PowerShell 5.1 redraws progress on every chunk.
-$base = 'https://github.com/YinMo19/arc-exporter/releases/latest/download'
 $runtime = 'avcodec-62.dll', 'avfilter-11.dll', 'avformat-62.dll', 'avutil-60.dll', 'swresample-6.dll', 'swscale-9.dll'
 
 function Test-SharedRuntime($destination) {
@@ -19,12 +18,13 @@ function Test-SharedRuntime($destination) {
 }
 
 function Get-Package($name, $scratch) {
+    $asset = $release.assets | Where-Object name -eq $name
+    if ($asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Missing release digest for $name." }
+
     Write-Host "Downloading $name"
     $archive = Join-Path $scratch $name
-    Invoke-WebRequest -UseBasicParsing "$base/$name.sha256" -OutFile "$archive.sha256"
-    $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
-    Invoke-WebRequest -UseBasicParsing "$base/$name" -OutFile $archive
-    if ($expected -notmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $archive).Hash -ne $expected) {
+    Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $archive
+    if ("sha256:$((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash)" -ne $asset.digest) {
         throw "SHA-256 mismatch for $name."
     }
 
@@ -113,6 +113,7 @@ function Install-Package($files, $stage, $destination, $scratch) {
 if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) {
     throw 'The Windows x64 package requires 64-bit Windows.'
 }
+$release = Invoke-RestMethod -Uri 'https://api.github.com/repos/YinMo19/arc-exporter/releases/latest'
 $destination = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)).FullName
 $lockPath = Join-Path $destination '.arc-install.lock'
 $lock = [IO.FileStream]::new($lockPath, 'OpenOrCreate', 'ReadWrite', 'None', 4096, 'DeleteOnClose')

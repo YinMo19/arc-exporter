@@ -15,13 +15,6 @@ $stage = if ($Archive) {
 } else {
     $dist
 }
-function Write-ReleaseZip($name, $contents) {
-    $zip = Join-Path $dist $name
-    Compress-Archive -Path $contents -DestinationPath $zip -Force
-    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content "$zip.sha256" "$hash  $name" -Encoding ascii
-}
-
 try {
     Copy-Item "$build/$target/release/arc-exporter.exe" $stage -Force
     foreach ($name in "avcodec-62", "avfilter-11", "avformat-62", "avutil-60", "swresample-6", "swscale-9") {
@@ -30,8 +23,8 @@ try {
     if ($Archive) {
         $licenseDir = New-Item -ItemType Directory "$stage/license"
         Copy-Item "$env:FFMPEG_DIR/LICENSE" "$licenseDir/FFmpeg.txt"
-        Write-ReleaseZip "arc-exporter-windows-x86_64-cli.zip" "$stage/arc-exporter.exe"
-        Write-ReleaseZip "arc-exporter-windows-x86_64.zip" "$stage/*"
+        Compress-Archive -Path "$stage/arc-exporter.exe" -DestinationPath "$dist/arc-exporter-windows-x86_64-cli.zip" -Force
+        Compress-Archive -Path "$stage/*" -DestinationPath "$dist/arc-exporter-windows-x86_64.zip" -Force
     }
 } finally {
     if ($Archive) { Remove-Item -LiteralPath $stage.FullName -Recurse -Force }

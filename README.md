@@ -21,7 +21,7 @@ Installation
 
 ```sh
 # please add ~/.local/bin/ to your PATH.
-curl -fsSL https://github.com/YinMo19/arc-exporter/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/YinMo19/arc-exporter/main/install.sh | sh
 ```
 
 The installer imports fonts, textures and sounds from `/Applications/Arcade-One.app`. If you keep [Arcade-One](https://a1.yyyr.org/) elsewhere, run `arc-exporter import --app "/path/to/Arcade-One.app"`. For a manual install, run `./arc-exporter import` from the extracted archive. The exporter then reads `~/Library/Application Support/arc-exporter/assets` on each run.
@@ -29,7 +29,7 @@ The installer imports fonts, textures and sounds from `/Applications/Arcade-One.
 **Windows x64 (PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create([Net.WebClient]::new().DownloadString("https://github.com/YinMo19/arc-exporter/releases/latest/download/install.ps1")))
+& ([scriptblock]::Create([Net.WebClient]::new().DownloadString("https://raw.githubusercontent.com/YinMo19/arc-exporter/main/install.ps1")))
 Set-Location .\arc-exporter
 
 # Import once from your Arcade-One installation, then export a song.

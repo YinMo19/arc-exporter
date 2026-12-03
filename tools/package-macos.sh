@@ -39,4 +39,3 @@ mv -f "$staged" dist/arc-exporter
 
 archive="arc-exporter-macos-$arch.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "dist/$archive" -C dist arc-exporter
-(cd dist && shasum -a 256 "$archive" > "$archive.sha256")

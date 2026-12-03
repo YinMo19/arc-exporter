@@ -58,9 +58,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-${{ matrix.target }}
-          path: |
-            dist/*.tar.gz
-            dist/*.sha256
+          path: dist/*.tar.gz
           if-no-files-found: error
 
   windows:
@@ -84,9 +82,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-x86_64-pc-windows-msvc
-          path: |
-            dist/*.zip
-            dist/*.sha256
+          path: dist/*.zip
           if-no-files-found: error
 
   release:
@@ -102,7 +98,7 @@ jobs:
           pattern: package-*
           path: dist
           merge-multiple: true
-      - name: Publish packages and installer
+      - name: Publish packages
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -114,7 +110,7 @@ jobs:
             echo "Release $TAG is already published."
             exit 0
           fi
-          gh release upload "$TAG" install.sh install.ps1 dist/*.tar.gz dist/*.sha256 \
+          gh release upload "$TAG" dist/*.tar.gz \
             'dist/arc-exporter-windows-x86_64.zip#Windows x64 (with FFmpeg)' \
             'dist/arc-exporter-windows-x86_64-cli.zip#Windows x64 (pure CLI)' --clobber
           gh release edit "$TAG" --draft=false --latest
