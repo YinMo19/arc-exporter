@@ -14,7 +14,9 @@ dist/arc-exporter import --app "/Applications/Arcade-One.app"
 dist/arc-exporter /path/to/song
 ```
 
-On Windows x64, extract `arc-exporter-windows-x86_64.zip` and keep the executable beside its FFmpeg DLLs. From PowerShell, run `.\arc-exporter.exe import --app "C:\path\to\Arcade-One"` once, then `.\arc-exporter.exe "C:\path\to\song"`. Imported assets are stored in `%APPDATA%\arc-exporter\assets`. The Windows package uses the [FFmpeg 8.1.2 shared build](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2).
+On Windows x64, `install.ps1` installs into `.\arc-exporter` and accepts `-InstallDir` to choose a different directory. When the FFmpeg 8 shared DLLs are available beside the executable or on PATH, it downloads the CLI-only ZIP and checks that the executable starts. Otherwise it installs the bundled runtime. You can also download either package directly. [Pure CLI](https://github.com/YinMo19/arc-exporter/releases/latest/download/arc-exporter-windows-x86_64-cli.zip) · [With FFmpeg](https://github.com/YinMo19/arc-exporter/releases/latest/download/arc-exporter-windows-x86_64.zip)
+
+From the installation directory, run `.\arc-exporter.exe import --app "C:\path\to\Arcade-One"` once, then `.\arc-exporter.exe "C:\path\to\song"`. Imported assets are stored in `%APPDATA%\arc-exporter\assets`. The bundled runtime comes from the [FFmpeg 8.1.2 shared build](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2).
 
 The built-in Rust importer reads the local Unity bundle and sound banks offline. On macOS it writes the asset pack to `~/Library/Application Support/arc-exporter/assets`. Exports then read those files locally. To use another location, set `ARC_EXPORTER_ASSETS` for both import and export. For example, run `export ARC_EXPORTER_ASSETS="$PWD/assets"` in the source checkout before importing. The repository ignores this directory. To refresh the pack after updating One, rerun the importer.
 

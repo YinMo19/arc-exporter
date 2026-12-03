@@ -29,9 +29,7 @@ The installer imports fonts, textures and sounds from `/Applications/Arcade-One.
 **Windows x64 (PowerShell)**
 
 ```powershell
-$zip = Join-Path $env:TEMP "arc-exporter-windows-x86_64.zip"
-Invoke-WebRequest -UseBasicParsing "https://github.com/YinMo19/arc-exporter/releases/latest/download/arc-exporter-windows-x86_64.zip" -OutFile $zip
-Expand-Archive -LiteralPath $zip -DestinationPath .\arc-exporter -Force
+& ([scriptblock]::Create([Net.WebClient]::new().DownloadString("https://github.com/YinMo19/arc-exporter/releases/latest/download/install.ps1")))
 Set-Location .\arc-exporter
 
 # Import once from your Arcade-One installation, then export a song.

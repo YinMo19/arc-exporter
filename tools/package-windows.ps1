@@ -1,4 +1,4 @@
-# Package the x64 MSVC executable with the matching FFmpeg 8 runtime.
+# Build the x64 MSVC executable once and package it with and without FFmpeg.
 param([switch]$Archive)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -15,6 +15,13 @@ $stage = if ($Archive) {
 } else {
     $dist
 }
+function Write-ReleaseZip($name, $contents) {
+    $zip = Join-Path $dist $name
+    Compress-Archive -Path $contents -DestinationPath $zip -Force
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content "$zip.sha256" "$hash  $name" -Encoding ascii
+}
+
 try {
     Copy-Item "$build/$target/release/arc-exporter.exe" $stage -Force
     foreach ($name in "avcodec-62", "avfilter-11", "avformat-62", "avutil-60", "swresample-6", "swscale-9") {
@@ -23,11 +30,8 @@ try {
     if ($Archive) {
         $licenseDir = New-Item -ItemType Directory "$stage/license"
         Copy-Item "$env:FFMPEG_DIR/LICENSE" "$licenseDir/FFmpeg.txt"
-        $zipName = "arc-exporter-windows-x86_64.zip"
-        $zip = Join-Path $dist $zipName
-        Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-        $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        Set-Content "$zip.sha256" "$hash  $zipName" -Encoding ascii
+        Write-ReleaseZip "arc-exporter-windows-x86_64-cli.zip" "$stage/arc-exporter.exe"
+        Write-ReleaseZip "arc-exporter-windows-x86_64.zip" "$stage/*"
     }
 } finally {
     if ($Archive) { Remove-Item -LiteralPath $stage.FullName -Recurse -Force }
