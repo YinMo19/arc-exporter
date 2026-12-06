@@ -1,3 +1,4 @@
+use super::raster::Raster;
 use crate::assets;
 use ab_glyph::{Font, FontArc, GlyphId, OutlineCurve};
 use anyhow::{Context, Result};
@@ -48,6 +49,7 @@ fn xml(text: &str) -> String {
 pub struct Canvas {
     pub width: u32,
     pub height: u32,
+    pub raster: Option<Raster>,
     pub defs: String,
     pub body: String,
     labels: HashMap<String, (usize, f32)>,
@@ -56,10 +58,11 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub fn new(width: u32, height: u32) -> Self {
+    pub fn new(width: u32, height: u32, raster: Option<Raster>) -> Self {
         Self {
             width,
             height,
+            raster,
             defs: String::new(),
             body: String::new(),
             labels: HashMap::new(),
@@ -72,13 +75,17 @@ impl Canvas {
         self.next_id
     }
 
-    pub fn finish(self) -> String {
-        format!(
+    pub fn finish(self) -> (String, Option<Raster>) {
+        let svg = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{}" height="{}" viewBox="0 0 {} {}"><defs>{}</defs>{}</svg>"##,
             self.width, self.height, self.width, self.height, self.defs, self.body
-        )
+        );
+        (svg, self.raster)
     }
     pub fn column(&mut self, x: u32, y: u32, w: u32, h: u32) {
+        if let Some(raster) = &mut self.raster {
+            raster.column_starts.push(x);
+        }
         let id = self.id();
         write!(
             self.defs,

@@ -2,16 +2,14 @@ mod canvas;
 mod footer;
 mod grid;
 mod notes;
+mod raster;
 mod song;
 mod textures;
 
 use crate::{cancel, chart::Chart, export::Destination, project::Project};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use canvas::{Canvas, Fonts, PAPER};
-use resvg::{tiny_skia, usvg};
 use std::{
-    fs::File,
-    io::{BufWriter, Write},
     ops::Range,
     path::{Path, PathBuf},
     time::Duration,
@@ -96,6 +94,7 @@ impl Options {
             self.show_noinput,
             self.columns,
             &info,
+            (ext == "png").then(raster::Raster::default),
         )?;
         let scale = if ext == "png" {
             u32::from(self.scale.unwrap_or(2))
@@ -103,13 +102,10 @@ impl Options {
             1
         };
         let (w, h) = (sheet.width * scale, sheet.height * scale);
-        let svg = sheet.finish();
-        let path = dest.publish(|path| {
-            if ext == "svg" {
-                Ok(std::fs::write(path, &svg)?)
-            } else {
-                save_png(path, &svg, w, h, scale)
-            }
+        let (svg, raster) = sheet.finish();
+        let path = dest.publish(|path| match raster {
+            Some(raster) => raster.save(path, svg, w, h, scale),
+            None => Ok(std::fs::write(path, svg)?),
         })?;
         eprintln!(
             "{} · {}–{} · {w}×{h}",
@@ -134,34 +130,6 @@ fn chart_bounds(chart: &Chart, show_noinput: bool) -> Range<f64> {
         }
     }
     bounds
-}
-
-fn save_png(path: &Path, svg: &str, w: u32, h: u32, scale: u32) -> Result<()> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default())?;
-    let mut pixels = tiny_skia::Pixmap::new(w, h).context("invalid PNG dimensions")?;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale as f32, scale as f32),
-        &mut pixels.as_mut(),
-    );
-    let mut out = BufWriter::new(File::create(path)?);
-    let mut encoder = png::Encoder::new(&mut out, w, h);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_compression(png::Compression::Balanced);
-    let mut writer = encoder.write_header()?;
-    let mut stream = writer.stream_writer_with_size(128 * 1024)?;
-    let mut rgb = Vec::with_capacity(w as usize * 3);
-    for row in pixels.data().chunks_exact(w as usize * 4) {
-        rgb.clear();
-        for px in row.as_chunks::<4>().0 {
-            rgb.extend_from_slice(&px[..3]);
-        }
-        stream.write_all(&rgb)?;
-    }
-    stream.finish()?;
-    writer.finish()?;
-    out.flush()?;
-    Ok(())
 }
 
 fn timestamp(ms: f64) -> String {
@@ -225,6 +193,7 @@ fn render(
     show_noinput: bool,
     columns: Option<u8>,
     info: &song::Song,
+    raster: Option<raster::Raster>,
 ) -> Result<Canvas> {
     let chart = &project.chart;
     let offset = f64::from(chart.offset);
@@ -257,7 +226,7 @@ fn render(
             .iter()
             .map(|c| LEFT_LABEL + c.width() + RIGHT_LABEL)
             .sum::<u32>();
-    let mut sheet = Canvas::new(width, 3 * MARGIN + height + footer::height(width));
+    let mut sheet = Canvas::new(width, 3 * MARGIN + height + footer::height(width), raster);
     let fonts = Fonts::load()?;
     let skin = Textures::load(project, info.cover.as_deref(), &mut sheet)?;
     sheet.rect(0., 0., width as f32, sheet.height as f32, PAPER);

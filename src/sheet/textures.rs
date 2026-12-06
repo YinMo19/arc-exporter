@@ -17,21 +17,29 @@ pub struct Textures {
     pub sky_fx: &'static str,
 }
 
-fn embed(sheet: &mut Canvas, id: &str, image: &RgbaImage, format: ImageFormat) -> Result<()> {
+fn embed(
+    sheet: &mut Canvas,
+    id: &'static str,
+    image: &RgbaImage,
+    format: ImageFormat,
+) -> Result<()> {
     let mut bytes = Vec::new();
     let (w, h) = image.dimensions();
     let mime = if format == ImageFormat::Jpeg {
-        let rgb = image::DynamicImage::ImageRgba8(image.clone()).into_rgb8();
-        JpegEncoder::new_with_quality(&mut bytes, 86).encode(
-            &rgb,
-            w,
-            h,
-            ExtendedColorType::Rgb8,
-        )?;
+        JpegEncoder::new_with_quality(&mut bytes, 86).encode_image(image)?;
         "image/jpeg"
     } else {
-        PngEncoder::new_with_quality(&mut bytes, CompressionType::Default, FilterType::Adaptive)
-            .write_image(image, w, h, ExtendedColorType::Rgba8)?;
+        let (compression, filter) = if sheet.raster.is_some() {
+            (CompressionType::Uncompressed, FilterType::NoFilter)
+        } else {
+            (CompressionType::Default, FilterType::Adaptive)
+        };
+        PngEncoder::new_with_quality(&mut bytes, compression, filter).write_image(
+            image,
+            w,
+            h,
+            ExtendedColorType::Rgba8,
+        )?;
         "image/png"
     };
     let aspect = if id == "jacket" {
@@ -39,8 +47,24 @@ fn embed(sheet: &mut Canvas, id: &str, image: &RgbaImage, format: ImageFormat) -
     } else {
         "none"
     };
-    write!(sheet.defs,r#"<image id="{id}" width="1" height="1" preserveAspectRatio="{aspect}" xlink:href="data:{mime};base64,"#).unwrap();
-    STANDARD.encode_string(bytes, &mut sheet.defs);
+    write!(
+        sheet.defs,
+        r#"<image id="{id}" width="1" height="1" preserveAspectRatio="{aspect}" xlink:href=""#
+    )
+    .unwrap();
+    if let Some(raster) = &mut sheet.raster {
+        // usvg expands each <use>. A short key lets the expanded nodes share one image.
+        let kind = if format == ImageFormat::Jpeg {
+            resvg::usvg::ImageKind::JPEG(bytes.into())
+        } else {
+            resvg::usvg::ImageKind::PNG(bytes.into())
+        };
+        raster.images.insert(id, kind);
+        sheet.defs.push_str(id);
+    } else {
+        write!(sheet.defs, "data:{mime};base64,").unwrap();
+        STANDARD.encode_string(bytes, &mut sheet.defs);
+    }
     sheet.defs.push_str("\"/>");
     Ok(())
 }
